@@ -403,7 +403,10 @@ class H(BaseHTTPRequestHandler):
                     elif self.path=="/book": r["status"]="Booked"; r["ref"]=v("ref")
                     elif self.path=="/complete": r["status"]="Completed"
         save_json("travel_requests.json",reqs); save_json("employees.json",emps)
-        self.send_response(303); self.send_header("Location","/"); self.end_headers()
+        _target = "/?tab=request"
+        if self.path in ("/add_emp","/del_emp"): _target = "/?tab=people"
+        elif self.path in ("/add","/approve_hod","/approve","/reject","/book","/complete"): _target = "/?tab=approvals"
+        self.send_response(303); self.send_header("Location",_target); self.end_headers()
     def log_message(self,*a): pass
 
 if __name__=="__main__":
