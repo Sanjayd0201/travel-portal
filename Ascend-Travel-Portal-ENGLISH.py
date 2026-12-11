@@ -151,7 +151,14 @@ def render(reqs, emps, q="", tab="request", who="", f_month="", f_dept="", f_typ
         elif r["status"]=="Pending Travel Desk Approval":
             btn='<div class="muted">Step 2: Travel Desk Approval - HOD Approved by '+r.get("hod","")+'</div><div class="row"><form method="post" action="/approve" style="display:inline"><input type="hidden" name="id" value="'+str(r["id"])+'"><button class="green">Travel Desk Approve</button></form><form method="post" action="/reject" style="display:inline"><input type="hidden" name="id" value="'+str(r["id"])+'"><button class="red">Travel Desk Reject</button></form></div>'
         elif r["status"].startswith("Forwarded to"):
-            btn='<div class="muted">Forwarded to '+r.get("agency","")+' - Cab</div><div class="row"><form method="post" action="/complete" style="display:inline"><input type="hidden" name="id" value="'+str(r["id"])+'"><button class="grey">Mark as Completed</button></form></div><p class="muted">'+avis_msg(r)+'</p>'
+            _ag = next((a for a in agencies if a.get("name","")==r.get("agency","")), {})
+            _msg = avis_msg(r)
+            _wa = ''
+            if _ag.get("phone"): _wa = '<a class="wa" href="https://wa.me/91'+str(_ag.get("phone",""))+'?text='+urllib.parse.quote(_msg)+'" target="_blank">Send WhatsApp to '+r.get("agency","")+'</a> '
+            _ml = ''
+            if _ag.get("email"): _ml = '<a class="mail" href="mailto:'+str(_ag.get("email",""))+'?subject='+urllib.parse.quote('Cab Booking - '+r.get("name","")+' - '+r.get("date",""))+'&body='+urllib.parse.quote(_msg)+'">Send Email to '+r.get("agency","")+'</a>'
+            _nocon = '' if (_wa or _ml) else '<p class="muted">No WhatsApp / Email saved for '+r.get("agency","")+'. Add it in Agency Contacts tab, then this button will appear.</p>'
+            btn='<div class="muted">Forwarded to '+r.get("agency","")+' - Cab</div><div class="row">'+_wa+_ml+'</div>'+_nocon+'<div class="row"><form method="post" action="/complete" style="display:inline"><input type="hidden" name="id" value="'+str(r["id"])+'"><button class="grey">Mark as Completed</button></form></div><p class="muted">'+_msg+'</p>'
         elif r["status"]=="Approved - Book by Me":
             btn='<form method="post" action="/book"><input type="hidden" name="id" value="'+str(r["id"])+'"><input name="ref" placeholder="Enter PNR / Hotel Confirmation" required><button class="green">Mark as Booked</button></form>'
         elif r["status"]=="Booked":
