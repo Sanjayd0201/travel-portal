@@ -1,4 +1,4 @@
-# Ascend Travel Portal - ENGLISH ONLY - v2.0 - No Tanglish
+# Ascend Travel Portal - ENGLISH ONLY - v2.6.1 - SUPABASE FIX - Limited view by role - No Tanglish
 # Login: Emp Code + PIN | Change PIN included | Travel Desk only for People + Agency
 
 # ASCEND - Travel Request Portal - REDESIGNED - Demo page style
@@ -53,15 +53,77 @@ def parse_cookies(handler):
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import parse_qs, urlparse
 
-def load_json(fn, default):
-    if not os.path.exists(fn):
-        with open(fn, "w") as f: json.dump(default, f, indent=2)
+DATA_DIR = os.environ.get("DATA_DIR","").strip()
+SUPABASE_URL = os.environ.get("SUPABASE_URL","").strip().rstrip("/")
+SUPABASE_KEY = os.environ.get("SUPABASE_KEY","").strip()
+def _supabase_enabled():
+    return bool(SUPABASE_URL and SUPABASE_KEY)
+def _supabase_key_for(fn):
+    return {"employees.json":"employees","travel_requests.json":"requests","agency_contacts.json":"agencies"}.get(fn, fn)
+def _supabase_get(key):
+    try:
+        import urllib.request
+        _url = SUPABASE_URL + "/rest/v1/portal_data?key=eq." + urllib.parse.quote(key) + "&select=data"
+        _req = urllib.request.Request(_url, headers={"apikey": SUPABASE_KEY, "Authorization": "Bearer " + SUPABASE_KEY})
+        with urllib.request.urlopen(_req, timeout=10) as _r:
+            _rows = json.loads(_r.read().decode())
+            if _rows and isinstance(_rows, list) and _rows[0].get("data") is not None:
+                return _rows[0]["data"]
+    except Exception as _e:
+        print("Supabase read failed", key, _e)
+    return None
+def _supabase_set(key, data):
+    try:
+        import urllib.request
+        _url = SUPABASE_URL + "/rest/v1/portal_data?on_conflict=key"
+        _body = json.dumps([{"key": key, "data": data}]).encode()
+        _req = urllib.request.Request(_url, data=_body, method="POST", headers={"apikey": SUPABASE_KEY, "Authorization": "Bearer " + SUPABASE_KEY, "Content-Type": "application/json", "Prefer": "resolution=merge-duplicates"})
+        with urllib.request.urlopen(_req, timeout=10) as _r:
+            _r.read()
+        return True
+    except Exception as _e:
+        print("Supabase write failed", key, _e)
+        return False
+def _path(fn):
+    if DATA_DIR:
+        try: os.makedirs(DATA_DIR, exist_ok=True)
+        except Exception: pass
+        return os.path.join(DATA_DIR, fn)
+    return fn
+def _load_local(fn, default):
+    _p = _path(fn)
+    if not os.path.exists(_p):
+        try:
+            with open(_p, "w") as f: json.dump(default, f, indent=2)
+        except Exception: pass
         return list(default)
     try:
-        with open(fn) as f: return json.load(f)
+        with open(_p) as f: return json.load(f)
     except: return list(default)
+def load_json(fn, default):
+    _local = _load_local(fn, default)
+    if _supabase_enabled():
+        _d = _supabase_get(_supabase_key_for(fn))
+        if isinstance(_d, list) and len(_d) > 0:
+            return _d
+        if isinstance(_d, list) and len(_d) == 0 and len(_local) > 0:
+            # Supabase empty but local has data (old restore / failed write) -> use local and push it up
+            _supabase_set(_supabase_key_for(fn), _local)
+            return _local
+        if _d is None:
+            if len(_local) > 0:
+                return _local
+            _supabase_set(_supabase_key_for(fn), list(default))
+            return list(default)
+        return list(default)
+    return _local
 def save_json(fn, data):
-    with open(fn, "w") as f: json.dump(data, f, indent=2)
+    # Always keep local copy as backup, even when Supabase succeeds
+    try:
+        with open(_path(fn), "w") as f: json.dump(data, f, indent=2)
+    except Exception as _e: print("Local save failed", fn, _e)
+    if _supabase_enabled():
+        _supabase_set(_supabase_key_for(fn), data)
 
 AGENCY_DEFAULT = [{"name":"AVIS","service":"Cab","email":"","phone":"","contact":"","notes":"Cab / Car Rental"},{"name":"Bala Travels","service":"Flight + Hotel + Cab","email":"","phone":"","contact":"","notes":"Flight + Hotel + Cab - all travel bookings"}]
 EMP_DEFAULT = [{"name":"Priya Sharma","emp_code":"EMP001","dept":"Sales","role":"Requestor","email":"","phone":""},{"name":"Arun Kumar","emp_code":"EMP002","dept":"Operations","role":"Requestor","email":"","phone":""},{"name":"Rajesh","emp_code":"HOD001","dept":"Sales","role":"Approver","email":"","phone":""},{"name":"Meena","emp_code":"HOD002","dept":"Operations","role":"Approver","email":"","phone":""},{"name":"Suresh","emp_code":"MGR001","dept":"HR","role":"Senior Approver","email":"","phone":""}]
@@ -79,7 +141,7 @@ def avis_msg(r):
     return "Hi "+str(r.get("agency","AVIS"))+" Team, Approved cab booking. Employee: "+str(r.get("name",""))+" ("+str(r.get("dept",""))+") | Date: "+str(r.get("date",""))+" | Pickup: "+str(r.get("pickup",""))+" -> Drop: "+str(r.get("drop",""))+" | Time: "+str(r.get("time",""))+" | Purpose: "+str(r.get("purpose",""))+" Please confirm. Thanks!"
 
 CSS = """
-*{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,Arial;background:#eef2f7;color:#0f172a}
+html{scroll-behavior:auto}*{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,Arial;background:#eef2f7;color:#0f172a}
 header{background:linear-gradient(90deg,#0b2a4a,#0e4a7a);color:#fff;padding:16px 0}
 header .in{max-width:1180px;margin:auto;padding:0 16px;display:flex;gap:14px;align-items:center}
 header img{height:52px;background:#fff;border-radius:8px;padding:4px}
@@ -90,7 +152,7 @@ header h1{margin:0;font-size:22px}header p{margin:4px 0 0;opacity:.85;font-size:
 .tabs a.active{background:#0e4a7a;color:#fff;border-color:#0e4a7a}
 .stats{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
 @media(max-width:800px){.stats{grid-template-columns:repeat(3,1fr)}}
-.card{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:16px;box-shadow:0 2px 10px rgba(15,23,42,.05)}
+.req,#people-list,#agency-list{scroll-margin-top:12px}.card{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:16px;box-shadow:0 2px 10px rgba(15,23,42,.05)}
 .grid{display:grid;grid-template-columns:380px 1fr;gap:14px;margin-top:14px}
 @media(max-width:900px){.grid{grid-template-columns:1fr}}
 label{font-size:13px;font-weight:700}input,select,textarea{width:100%;padding:10px;border:1px solid #cbd5e1;border-radius:10px;margin:5px 0 10px;background:#f8fafc}
@@ -112,26 +174,30 @@ def render(reqs, emps, q="", tab="request", who="", f_month="", f_dept="", f_typ
     if agencies is None: agencies = AGENCY_DEFAULT
     hods = hods_from(emps)
     def cnt(s):
-        if s=="Pending": return sum(1 for r in reqs if r["status"] in ("Pending HOD Approval","Pending Travel Desk Approval"))
-        return sum(1 for r in reqs if r["status"]==s)
+        if s=="Pending": return sum(1 for r in visible if r["status"] in ("Pending HOD Approval","Pending Travel Desk Approval"))
+        return sum(1 for r in visible if r["status"]==s)
     # Who am I - role based
     who_obj = who if isinstance(who, dict) else next((e for e in emps if e["name"]==who), None)
     who = who_obj.get("name","") if who_obj else ""
     who_role = who_obj.get("role","") if who_obj else ""
     who_dept = who_obj.get("dept","") if who_obj else ""
-    emp_opts = "".join(['<option value="'+e["name"]+'|'+e.get("dept","")+'">'+e["name"]+' - '+e.get("dept","")+' ('+e.get("role","")+')</option>' for e in emps])
-    agency_opts = "".join(['<option>'+a.get("name","")+'</option>' for a in agencies])
+    _emp_list = emps if (who_obj and who_obj.get("role")=="Travel Desk") else [e for e in emps if e["name"]==who]
+    _show_role_opt = (who_obj and who_obj.get("role")=="Travel Desk")
+    emp_opts = "".join(['<option value="'+e["name"]+'|'+e.get("dept","")+'">'+e["name"]+' - '+e.get("dept","")+(' ('+e.get("role","")+')' if _show_role_opt else '')+'</option>' for e in _emp_list])
+    agency_opts = '<option value="" selected disabled>Select Agency</option>' + "".join(['<option>'+a.get("name","")+'</option>' for a in agencies])
     hod_opts = "".join(['<option>'+h["name"]+' - '+h["dept"]+'</option>' for h in hods])
     who_opts = '<option value="">-- I am Travel Desk (see all) --</option>' + "".join(['<option value="'+e["name"]+'"'+(' selected' if e["name"]==who else '')+'>'+e["name"]+' - '+e.get("role","")+' - '+e.get("dept","")+'</option>' for e in emps])
     # Filter requests by role
     visible = reqs
     if who_obj:
-        if who_role=="Requestor": visible = [r for r in reqs if r["name"]==who]
-        elif who_role=="Approver": visible = [r for r in reqs if who in r.get("hod","") and r["status"] in ("Pending HOD Approval","Pending Travel Desk Approval","Forwarded to AVIS","Approved - Book by Me","Booked","Completed","Rejected")]
-        elif who_role=="Senior Approver": visible = [r for r in reqs if r["name"] in [e["name"] for e in emps if e.get("role") in ("Approver","Both")]]
+        if who_role=="Travel Desk": visible = reqs
+        elif who_role=="Requestor": visible = [r for r in reqs if r["name"]==who]
+        elif who_role=="Approver": visible = [r for r in reqs if (r["name"]==who or r.get("dept","")==who_dept)]
+        elif who_role=="Both": visible = [r for r in reqs if (r["name"]==who or r.get("dept","")==who_dept)]
+        elif who_role=="Senior Approver": visible = [r for r in reqs if (r["name"]==who or r["name"] in [e["name"] for e in emps if e.get("role") in ("Approver","Both","Senior Approver")])]
     visible = [r for r in visible if q.lower() in r["name"].lower()]
     # Report filters
-    rep = reqs
+    rep = visible
     if f_month: rep = [r for r in rep if r.get("date","").startswith(f_month)]
     if f_dept: rep = [r for r in rep if r.get("dept","")==f_dept]
     if f_type: rep = [r for r in rep if r.get("type","")==f_type]
@@ -147,21 +213,35 @@ def render(reqs, emps, q="", tab="request", who="", f_month="", f_dept="", f_typ
         elif r["status"]=="Pending Travel Desk Approval":
             btn='<div class="muted">Step 2: Travel Desk Approval - HOD Approved by '+r.get("hod","")+'</div><div class="row"><form method="post" action="/approve" style="display:inline"><input type="hidden" name="id" value="'+str(r["id"])+'"><button class="green">Travel Desk Approve</button></form><form method="post" action="/reject" style="display:inline"><input type="hidden" name="id" value="'+str(r["id"])+'"><button class="red">Travel Desk Reject</button></form></div>'
         elif r["status"].startswith("Forwarded to"):
-            btn='<div class="muted">Forwarded to '+r.get("agency","")+' - Cab</div><div class="row"><form method="post" action="/complete" style="display:inline"><input type="hidden" name="id" value="'+str(r["id"])+'"><button class="grey">Mark as Completed</button></form></div><p class="muted">'+avis_msg(r)+'</p>'
+            _ag = next((a for a in agencies if a.get("name","")==r.get("agency","")), {})
+            _msg = avis_msg(r)
+            _wa = ''
+            if _ag.get("phone"): _wa = '<a class="wa" href="https://wa.me/91'+str(_ag.get("phone",""))+'?text='+urllib.parse.quote(_msg)+'" target="_blank">Send WhatsApp to '+r.get("agency","")+'</a> '
+            _ml = ''
+            if _ag.get("email"): _ml = '<a class="mail" href="mailto:'+str(_ag.get("email",""))+'?subject='+urllib.parse.quote('Cab Booking - '+r.get("name","")+' - '+r.get("date",""))+'&body='+urllib.parse.quote(_msg)+'">Send Email to '+r.get("agency","")+'</a>'
+            _nocon = '' if (_wa or _ml) else '<p class="muted">No WhatsApp / Email saved for '+r.get("agency","")+'. Add it in Agency Contacts tab, then this button will appear.</p>'
+            btn='<div class="muted">Forwarded to '+r.get("agency","")+' - Cab</div><div class="row">'+_wa+_ml+'</div>'+_nocon+'<div class="row"><form method="post" action="/complete" style="display:inline"><input type="hidden" name="id" value="'+str(r["id"])+'"><button class="grey">Mark as Completed</button></form></div><p class="muted">'+_msg+'</p>'
         elif r["status"]=="Approved - Book by Me":
             btn='<form method="post" action="/book"><input type="hidden" name="id" value="'+str(r["id"])+'"><input name="ref" placeholder="Enter PNR / Hotel Confirmation" required><button class="green">Mark as Booked</button></form>'
         elif r["status"]=="Booked":
             btn='<form method="post" action="/complete"><input type="hidden" name="id" value="'+str(r["id"])+'"><button class="grey">Mark as Completed</button></form>'
-        cards += '<div class="card req"><span class="badge">'+r.get("status","")+'</span> <span class="badge">'+r.get("type","")+'</span> <span class="badge">'+r.get("agency","")+'</span><h3>'+r.get("name","")+' - '+r.get("dept","")+'</h3><div class="muted"><b>'+r.get("from_city","")+' - '+r.get("to_city","")+'</b><br>Date: '+r.get("date","")+' | Time: '+r.get("time","")+' | Pax: '+str(r.get("pax",""))+'<br>Pickup: '+r.get("pickup","")+'<br>Drop: '+r.get("drop","")+'<br>Purpose: '+r.get("purpose","")+'<br>HOD: '+r.get("hod","")+'<br>'+('<b>Booking Ref: '+r.get("ref","")+'</b>' if r.get("ref") else '')+'</div>'+btn+'</div>'
-    emp_rows="".join(['<tr><td>'+e["name"]+'</td><td>'+e.get("emp_code","")+'</td><td>'+e.get("dept","")+'</td><td>'+e.get("role","")+'</td><td>'+e.get("email","")+'<br>'+e.get("phone","")+'</td><td><b>PIN: '+get_pin(e)+'</b><br><span class="muted">Default = Emp Code last 4 digits</span></td><td><form method="post" action="/del_emp"><input type="hidden" name="name" value="'+e["name"]+'"><button class="red small">Remove</button></form></td></tr>' for e in emps])
+        cards += '<div class="card req" id="req-'+str(r["id"])+'"><span class="badge">'+r.get("status","")+'</span> <span class="badge">'+r.get("type","")+'</span> <span class="badge">'+r.get("agency","")+'</span><h3>'+r.get("name","")+' - '+r.get("dept","")+'</h3><div class="muted"><b>'+r.get("from_city","")+' - '+r.get("to_city","")+'</b><br>Date: '+r.get("date","")+' | Time: '+r.get("time","")+' | Pax: '+str(r.get("pax",""))+'<br>Pickup: '+r.get("pickup","")+'<br>Drop: '+r.get("drop","")+'<br>Purpose: '+r.get("purpose","")+'<br>HOD: '+r.get("hod","")+'<br>'+('<b>Booking Ref: '+r.get("ref","")+'</b>' if r.get("ref") else '')+'</div>'+btn+'</div>'
+    emp_rows="".join(['<tr><td>'+e["name"]+'</td><td>'+e.get("emp_code","")+'</td><td>'+e.get("dept","")+'</td><td>'+e.get("role","")+'</td><td>'+(e.get("manager","") or "-")+('<br><span class="muted">'+e.get("manager_code","")+'</span>' if e.get("manager_code") else '')+'</td><td>'+e.get("email","")+'<br>'+e.get("phone","")+'</td><td><b>PIN: '+get_pin(e)+'</b><br><span class="muted">Default = Emp Code last 4 digits</span></td><td><form method="post" action="/del_emp"><input type="hidden" name="name" value="'+e["name"]+'"><button class="red small">Remove</button></form></td></tr>' for e in emps])
     rep_rows="".join(['<tr><td>'+r.get("date","")+'</td><td>'+r.get("name","")+'</td><td>'+r.get("dept","")+'</td><td>'+r.get("type","")+'</td><td>'+r.get("from_city","")+' - '+r.get("to_city","")+'</td><td>'+r.get("status","")+'</td><td>'+r.get("agency","")+'</td><td>'+r.get("ref","")+'</td></tr>' for r in rep])
     # Build panels as plain strings - no f-string for HTML
-    tabs_html = tab_link("request",tab,"New Request") + tab_link("approvals",tab,"Requests / Approvals") + tab_link("people",tab,"People + Excel Upload") + tab_link("reports",tab,"Reports") + tab_link("agency",tab,"Agency Contacts")
+    _is_td_tab = (who_obj and who_obj.get("role")=="Travel Desk")
+    _is_senior_tab = (who_obj and who_obj.get("role")=="Senior Approver")
+    tabs_html = tab_link("request",tab,"New Request") + tab_link("approvals",tab,"Requests / Approvals")
+    if _is_td_tab: tabs_html += tab_link("people",tab,"People + Excel Upload") + tab_link("agency",tab,"Agency Contacts")
+    if _is_td_tab or _is_senior_tab: tabs_html += tab_link("reports",tab,"Reports")
     _role = who_obj.get('role','') if who_obj else ''
-    who_bar = '<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><b>Logged in:</b> '+who+' | '+str(who_obj.get('emp_code','') if who_obj else '')+' | '+_role+' | '+str(who_obj.get('dept','') if who_obj else '')+'<br><span class="muted">Requestor sees only their own requests. Approver sees only their own department approvals. Senior Approver sees HOD travel. Travel Desk sees all.</span></div><a href="/change-pin" style="background:#fff;color:#0e4a7a;padding:9px 12px;border-radius:8px;text-decoration:none;font-weight:800;font-size:13px">Change PIN</a><form method="post" action="/logout" style="margin:0"><button class="red">Logout</button></form></div>'
-    request_panel = '<div class="grid"><div class="card"><h2>New Travel Request</h2><form method="post" action="/add"><label>Employee Name</label><select name="emp">'+emp_opts+'</select><label>Department HOD - Approver</label><select name="hod">'+hod_opts+'</select><label>Travel Type</label><select name="type"><option>Cab</option><option>Flight</option><option>Hotel</option><option>Flight + Hotel</option><option>Cab + Flight + Hotel</option></select><label>Agency - Choose vendor (list from Agency Contacts - you can add / change vendors there)</label><select name="agency">' + agency_opts + '</select><label>From City</label><input name="from_city" placeholder="Chennai"><label>To City</label><input name="to_city" placeholder="Bengaluru"><label>Travel Date</label><input name="date" type="date"><label>Return Date</label><input name="return_date" type="date"><label>Pickup Time</label><input name="time" type="time"><label>Pickup Location</label><input name="pickup" placeholder="Office / Home"><label>Drop Location</label><input name="drop" placeholder="Airport / Hotel"><label>Passengers</label><input name="pax" type="number" value="1"><label>Purpose</label><textarea name="purpose" placeholder="Client meeting..."></textarea><button class="primary">Submit Request</button></form></div><div><div class="card"><h2>Requests</h2><form method="get"><input type="hidden" name="tab" value="request"><input type="hidden" name="who" value="'+who+'"><input name="q" value="'+q+'" placeholder="Search by employee name..."><button>Search</button></form><br>'+(cards or '<p>No requests</p>')+'</div></div></div>'
+    _is_td_bar = (who_obj and who_obj.get('role')=='Travel Desk')
+    _who_line = who + ' | ' + str(who_obj.get('emp_code','') if who_obj else '') + (' | ' + _role if _is_td_bar else '') + ' | ' + str(who_obj.get('dept','') if who_obj else '')
+    _who_note = 'Requestor sees only their own requests. Approver sees only their own department approvals. Senior Approver sees HOD travel. Travel Desk sees all. | Version: v2.5 - Limited view by role' if _is_td_bar else ''
+    who_bar = '<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><b>Logged in:</b> '+_who_line+('<br><span class="muted">'+_who_note+'</span>' if _who_note else '')+'</div><a href="/change-pin" style="background:#fff;color:#0e4a7a;padding:9px 12px;border-radius:8px;text-decoration:none;font-weight:800;font-size:13px">Change PIN</a><form method="post" action="/logout" style="margin:0"><button class="red">Logout</button></form></div>'
+    request_panel = '<div class="grid"><div class="card"><h2>New Travel Request</h2><form method="post" action="/add"><label>Employee Name</label><select name="emp">'+emp_opts+'</select><label>Approver / Reporting Manager - select your manager</label><select name="hod">'+hod_opts+'</select><label>Travel Type</label><select name="type"><option>Cab</option><option>Flight</option><option>Hotel</option><option>Flight + Hotel</option><option>Cab + Flight + Hotel</option></select><label>Agency - Choose vendor (list from Agency Contacts - you can add / change vendors there)</label><select name="agency" required>' + agency_opts + '</select><label>From City</label><input name="from_city" placeholder="Chennai"><label>To City</label><input name="to_city" placeholder="Bengaluru"><label>Travel Date</label><input name="date" type="date"><label>Return Date</label><input name="return_date" type="date"><label>Pickup Time</label><input name="time" type="time"><label>Pickup Location</label><input name="pickup" placeholder="Office / Home"><label>Drop Location</label><input name="drop" placeholder="Airport / Hotel"><label>Passengers</label><input name="pax" type="number" value="1"><label>Purpose</label><textarea name="purpose" placeholder="Client meeting..."></textarea><button class="primary">Submit Request</button></form></div><div><div class="card"><h2>Requests</h2><form method="get"><input type="hidden" name="tab" value="request"><input type="hidden" name="who" value="'+who+'"><input name="q" value="'+q+'" placeholder="Search by employee name..."><button>Search</button></form><br>'+(cards or '<p>No requests</p>')+'</div></div></div>'
     approvals_panel = '<div class="card"><h2>Requests / Approvals</h2><form method="get"><input type="hidden" name="tab" value="approvals"><input type="hidden" name="who" value="'+who+'"><input name="q" value="'+q+'" placeholder="Search by employee name..."><button>Search</button></form><br>'+(cards or '<p>No requests</p>')+'</div>'
-    people_panel = '<div class="card"><h2>People List + Excel Upload - Travel Desk Only</h2><p class="muted">Excel format: Name | Emp Code | Department | Role | Email | WhatsApp Number. Role must be Requestor / Approver / Both / Senior Approver. Steps: 1) Download Template 2) Fill in Excel 3) Save As CSV 4) Upload CSV here.</p><div class="row"><a class="mail" href="/template.csv">Download Template CSV</a></div><br><form method="post" action="/upload_csv" enctype="multipart/form-data"><label>Upload CSV file (from Excel Save As CSV)</label><input type="file" name="file" accept=".csv" required><button class="primary">Upload People CSV - Replaces List</button></form><p class="muted">Upload replaces the full People List. Keep a copy of your Excel.</p><br><h3>Add One Person</h3><form method="post" action="/add_emp"><input name="name" placeholder="Name" required><input name="emp_code" placeholder="Emp Code - e.g. EMP001"><input name="dept" placeholder="Department" required><input name="email" placeholder="Email"><input name="phone" placeholder="WhatsApp - 9876543210"><select name="role"><option>Requestor</option><option>Approver</option><option>Both</option><option>Senior Approver</option></select><button class="primary">Add Person</button></form><br><table><tr><th>Name</th><th>Emp Code</th><th>Dept</th><th>Role</th><th>Contact</th><th></th></tr>'+emp_rows+'</table></div>'
+    people_panel = '<div class="card"><h2>People List + Excel Upload - Travel Desk Only</h2><p class="muted">Excel format: Name | Emp Code | Department | Role | Email | WhatsApp Number | Reporting Manager | Manager Emp Code. Role must be Requestor / Approver / Both / Senior Approver. Reporting Manager = who approves this employee. HODs: put Senior Approver as manager. Senior Approver: leave Manager blank. Steps: 1) Download Template 2) Fill in Excel 3) Save As CSV 4) Upload CSV here.</p><div class="row"><a class="mail" href="/template.csv">Download Template CSV</a> <a class="mail" href="/backup">Download Full Backup (Employees + Requests + Agencies)</a></div><div class="card" style="margin-top:12px"><h3>Restore Backup</h3><p class="muted">If data ever resets, upload the backup file you downloaded here. It will bring back Employees + Requests + Agencies.</p><form method="post" action="/restore_backup" enctype="multipart/form-data"><label>Backup file (.json)</label><input type="file" name="file" accept=".json" required><button class="primary">Restore Backup</button></form></div><br><form method="post" action="/upload_csv" enctype="multipart/form-data"><label>Upload CSV file (from Excel Save As CSV)</label><input type="file" name="file" accept=".csv" required><button class="primary">Upload People CSV - Replaces List</button></form><p class="muted">Upload replaces the full People List. Keep a copy of your Excel.</p><br><h3>Add One Person</h3><form method="post" action="/add_emp"><input name="name" placeholder="Name" required><input name="emp_code" placeholder="Emp Code - e.g. EMP001"><input name="dept" placeholder="Department" required><input name="email" placeholder="Email"><input name="phone" placeholder="WhatsApp - 9876543210"><input name="manager" placeholder="Reporting Manager - e.g. Rajesh"><input name="manager_code" placeholder="Manager Emp Code - e.g. HOD001"><select name="role"><option>Requestor</option><option>Approver</option><option>Both</option><option>Senior Approver</option></select><button class="primary">Add Person</button></form><br><table id="people-list"><tr><th>Name</th><th>Emp Code</th><th>Dept</th><th>Role</th><th>Manager</th><th>Contact</th><th></th></tr>'+emp_rows+'</table></div>'
     report_qs = "month="+urllib.parse.quote(f_month)+"&dept="+urllib.parse.quote(f_dept)+"&type="+urllib.parse.quote(f_type)+"&status="+urllib.parse.quote(f_status)+"&agency="+urllib.parse.quote(f_agency)
     reports_panel = '<div class="card"><h2>Reports - Travel Desk</h2><form method="get"><input type="hidden" name="tab" value="reports"><label>Month (YYYY-MM, e.g. 2026-12 - leave blank for all)</label><input name="month" value="'+f_month+'" placeholder="2026-12"><label>Department</label><select name="dept"><option value="">All Departments</option>'+dept_opts+'</select><label>Travel Type</label><select name="type"><option value="">All Types</option><option'+(' selected' if f_type=="Cab" else '')+'>Cab</option><option'+(' selected' if f_type=="Flight" else '')+'>Flight</option><option'+(' selected' if f_type=="Hotel" else '')+'>Hotel</option><option'+(' selected' if f_type=="Flight + Hotel" else '')+'>Flight + Hotel</option><option'+(' selected' if f_type=="Cab + Flight + Hotel" else '')+'>Cab + Flight + Hotel</option></select><label>Status</label><select name="status"><option value="">All Status</option><option'+(' selected' if f_status=="Pending HOD Approval" else '')+'>Pending HOD Approval</option><option'+(' selected' if f_status=="Pending Travel Desk Approval" else '')+'>Pending Travel Desk Approval</option><option'+(' selected' if f_status=="Forwarded to AVIS" else '')+'>Forwarded to AVIS</option><option'+(' selected' if f_status=="Approved - Book by Me" else '')+'>Approved - Book by Me</option><option'+(' selected' if f_status=="Booked" else '')+'>Booked</option><option'+(' selected' if f_status=="Completed" else '')+'>Completed</option><option'+(' selected' if f_status=="Rejected" else '')+'>Rejected</option></select><label>Agency</label><select name="agency"><option value="">All Agencies</option><option'+(' selected' if f_agency=="AVIS" else '')+'>AVIS</option><option'+(' selected' if f_agency=="Bala Travels" else '')+'>Bala Travels</option></select><button class="primary">Show Report</button></form><br><div class="row"><a class="mail" href="/report.csv?'+report_qs+'">Download Report Excel (CSV)</a></div><p class="muted">Showing '+str(len(rep))+' requests with current filters. CSV opens in Excel.</p><table><tr><th>Date</th><th>Employee</th><th>Dept</th><th>Type</th><th>Route</th><th>Status</th><th>Agency</th><th>Ref</th></tr>'+(rep_rows or '<tr><td colspan="8">No data for filters</td></tr>')+'</table></div>'
     people_panel += '<div class="card" style="margin-top:12px"><h3>Reset PIN - Travel Desk only</h3><form method="post" action="/reset_pin"><label>Emp Code</label><input name="emp_code" placeholder="EMP001" required><label>New PIN - 4 digits</label><input name="pin" placeholder="e.g. 4521" maxlength="4" required><button class="primary">Reset PIN</button></form><p class="muted">If a PIN is forgotten, the Travel Desk can set a new PIN here.</p></div>'
@@ -177,9 +257,13 @@ def render(reqs, emps, q="", tab="request", who="", f_month="", f_dept="", f_typ
             mail_link = '<a class="mail" href="mailto:' + ag.get("email","") + '">Send Email</a>'
         ag_rows += '<div class="card" style="margin-bottom:12px"><h3>' + nm + ' - ' + ag.get("service","") + '</h3><form method="post" action="/save_agency"><input type="hidden" name="name" value="' + nm + '"><label>Vendor Name</label><input value="' + nm + '" disabled><p class="muted">To change the name, delete this vendor and add it again as a new vendor.</p><label>Service - What does this vendor do? (e.g. Cab / Flight + Hotel + Cab / Flight Only)</label><input name="service" value="' + ag.get("service","") + '" placeholder="Cab / Flight + Hotel + Cab"><label>Email</label><input name="email" value="' + ag.get("email","") + '" placeholder="vendor@example.com"><label>WhatsApp Number - 10 digits, no +91</label><input name="phone" value="' + ag.get("phone","") + '" placeholder="9876543210"><label>Contact Person Name</label><input name="contact" value="' + ag.get("contact","") + '" placeholder="Contact person"><label>Notes</label><input name="notes" value="' + ag.get("notes","") + '"><button class="primary">Save ' + nm + ' Details</button></form><div class="row">' + wa_link + mail_link + '</div><form method="post" action="/del_agency" onsubmit="return confirm(\'Delete this vendor?\')"><input type="hidden" name="name" value="' + nm + '"><button class="red">Delete This Vendor</button></form><p class="muted">Saved: ' + (ag.get("email","") or "No email yet") + ' | ' + (ag.get("phone","") or "No WhatsApp yet") + '</p></div>'
     add_vendor = '<div class="card"><h3>Add New Vendor - Add a new agency here in the future</h3><form method="post" action="/add_agency"><label>Vendor Name - e.g. New Travels</label><input name="name" placeholder="Vendor Name" required><label>Service - e.g. Cab / Flight + Hotel / Cab + Flight + Hotel</label><input name="service" placeholder="Cab / Flight + Hotel + Cab" required><label>Email</label><input name="email" placeholder="vendor@example.com"><label>WhatsApp Number</label><input name="phone" placeholder="9876543210"><label>Contact Person</label><input name="contact" placeholder="Contact person"><label>Notes</label><input name="notes" placeholder="Notes"><button class="primary">Add New Vendor</button></form><p class="muted">Once added, the new vendor will appear automatically in the Agency dropdown in New Request. No code change is needed.</p></div>'
-    agency_panel = '<div class="card"><h2>Agency / Vendor Contacts - You Can Add / Edit / Delete Here</h2><p class="muted">AVIS and Bala Travels are added by default. If a vendor changes in the future, edit it here, or delete it and add a new one. The Agency list in the request form will update automatically.</p>' + ag_rows + add_vendor + '</div>'
+    agency_panel = '<div class="card" id="agency-list"><h2>Agency / Vendor Contacts - You Can Add / Edit / Delete Here</h2><p class="muted">AVIS and Bala Travels are added by default. If a vendor changes in the future, edit it here, or delete it and add a new one. The Agency list in the request form will update automatically.</p>' + ag_rows + add_vendor + '</div>'
     body = ""
     _is_td2 = (who_obj and who_obj.get('role')=='Travel Desk')
+    if tab=='reports' and not (who_obj and who_obj.get('role') in ('Travel Desk','Senior Approver')):
+        body = '<div class="card"><h2>Access denied</h2><p class="muted">Reports can only be viewed by the Travel Desk and Senior Approver. Requestor and Approver have limited view.</p></div>'
+        html_td = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Ascend - Travel Request Portal</title><style>"+CSS+"</style></head><body><div style='background:#ffcc00;color:#000;text-align:center;padding:8px;font-weight:900'>VERSION v2.6.1 - SUPABASE FIX - LIMITED VIEW ACTIVE</div><div class=\"wrap\"><div class=\"tabs\">"+tabs_html+"</div>"+who_bar+"<div style=\"margin-top:14px\">"+body+"</div></div></body></html>"
+        return html_td
     if tab in ('people','agency') and not _is_td2:
         body = '<div class="card"><h2>Access denied</h2><p class="muted">People and Agency Contacts can only be viewed and edited by the Travel Desk. You can only view your own requests / approvals.</p></div>'
         html_td = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Ascend - Travel Request Portal</title><style>"+CSS+"</style></head><body><header><div class=\"in\"><img src=\"/logo.png\" onerror=\"this.style.display='none'\"><div><h1>Ascend Performance Materials India Pvt Ltd</h1><p>Travel Request Portal</p></div></div></header><div class=\"wrap\"><div class=\"tabs\">"+tabs_html+"</div>"+who_bar+"<div style=\"margin-top:14px\">"+body+"</div></div></body></html>"
@@ -190,7 +274,7 @@ def render(reqs, emps, q="", tab="request", who="", f_month="", f_dept="", f_typ
     elif tab=="reports": body = reports_panel
     elif tab=="agency": body = agency_panel
     else: body = request_panel
-    html = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Ascend - Travel Request Portal</title><style>"+CSS+"</style></head><body><header><div class=\"in\"><img src=\"/logo.png\" onerror=\"this.style.display='none'\"><div><h1>Ascend Performance Materials India Pvt Ltd</h1><p>Travel Request Portal - Request - HOD Approval - Travel Desk - AVIS / Bala Travels</p></div></div></header><div class=\"wrap\"><div class=\"tabs\">"+tabs_html+"</div>"+who_bar+"<div class=\"stats\" style=\"margin-top:14px\"><div class=\"card\"><b>"+str(len(reqs))+"</b><br>Total</div><div class=\"card\"><b>"+str(cnt("Pending"))+"</b><br>Pending</div><div class=\"card\"><b>"+str(sum(1 for r in reqs if r["status"].startswith("Forwarded to")))+"</b><br>Forwarded to AVIS</div><div class=\"card\"><b>"+str(cnt("Approved - Book by Me"))+"</b><br>Book by Me</div><div class=\"card\"><b>"+str(cnt("Booked"))+"</b><br>Booked</div><div class=\"card\"><b>"+str(cnt("Completed"))+"</b><br>Completed</div></div><div style=\"margin-top:14px\">"+body+"</div></div></body></html>"
+    html = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Ascend - Travel Request Portal</title><style>"+CSS+"</style></head><body><div style='background:#ffcc00;color:#000;text-align:center;padding:8px;font-weight:900;font-size:15px'>VERSION v2.6.1 - SUPABASE FIX - LIMITED VIEW ACTIVE</div><header><div class=\"in\"><img src=\"/logo.png\" onerror=\"this.style.display='none'\"><div><h1>Ascend Performance Materials India Pvt Ltd</h1><p>Travel Request Portal - Request - HOD Approval - Travel Desk - AVIS / Bala Travels</p></div></div></header><div class=\"wrap\"><div class=\"tabs\">"+tabs_html+"</div>"+who_bar+"<div class=\"stats\" style=\"margin-top:14px\"><div class=\"card\"><b>"+str(len(visible))+"</b><br>Total</div><div class=\"card\"><b>"+str(cnt("Pending"))+"</b><br>Pending</div><div class=\"card\"><b>"+str(sum(1 for r in visible if r["status"].startswith("Forwarded to")))+"</b><br>Forwarded to AVIS</div><div class=\"card\"><b>"+str(cnt("Approved - Book by Me"))+"</b><br>Book by Me</div><div class=\"card\"><b>"+str(cnt("Booked"))+"</b><br>Booked</div><div class=\"card\"><b>"+str(cnt("Completed"))+"</b><br>Completed</div></div><div style=\"margin-top:14px\">"+body+"</div></div></body></html>"
     return html
 
 def parse_csv_text(text):
@@ -207,7 +291,7 @@ def parse_csv_text(text):
             return ""
         name = g("Name")
         if not name: continue
-        rows.append({"name":name,"emp_code":g("Emp Code","EmpCode","Emp_Code"),"dept":g("Department","Dept"),"role":g("Role") or "Requestor","email":g("Email"),"phone":g("WhatsApp Number","WhatsApp","Phone")})
+        rows.append({"name":name,"emp_code":g("Emp Code","EmpCode","Emp_Code"),"dept":g("Department","Dept"),"role":g("Role") or "Requestor","email":g("Email"),"phone":g("WhatsApp Number","WhatsApp","Phone"),"manager":g("Reporting Manager","Manager","Manager Name"),"manager_code":g("Manager Emp Code","Manager Code")})
     return rows
 
 class H(BaseHTTPRequestHandler):
@@ -229,7 +313,7 @@ class H(BaseHTTPRequestHandler):
             me0 = check_token(parse_cookies(self).get("session",""), emps0)
             if me0:
                 self.send_response(303); self.send_header("Location","/?tab=request"); self.end_headers(); return
-            login_html = "<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Login - Ascend Travel Portal</title><style>"+CSS+"</style></head><body><header><div class='in'><img src='/logo.png' onerror=\"this.style.display='none'\"><div><h1>Ascend Performance Materials India Pvt Ltd</h1><p>Travel Request Portal</p></div></div></header><div class='wrap'><div class='card' style='max-width:440px;margin:30px auto'><h2>Login</h2><p class='muted' style='font-size:11px'>English Version - v2.0</p><p class='muted'>Please log in using your Emp Code and PIN. No one can view another person's login.</p><form method='post' action='/login'><label>Emp Code</label><input name='emp_code' placeholder='e.g. EMP001' required><label>PIN - 4 digits</label><input name='pin' type='password' inputmode='numeric' maxlength='4' placeholder='4-digit PIN' required><button class='primary'>Login</button></form><div class='notice' style='margin-top:12px'><b>First time?</b><br>For first-time login, please collect your PIN from the Travel Desk.<br>If you do not know your PIN, please contact the Travel Desk. The Travel Desk will set / reset your PIN.</div></div></div></body></html>"
+            login_html = "<!DOCTYPE html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Login - Ascend Travel Portal</title><style>"+CSS+"</style></head><body><header><div class='in'><img src='/logo.png' onerror=\"this.style.display='none'\"><div><h1>Ascend Performance Materials India Pvt Ltd</h1><p>Travel Request Portal</p></div></div></header><div class='wrap'><div class='card' style='max-width:440px;margin:30px auto'><h2>Login</h2><p class='muted' style='font-size:11px'>English Version - v2.5 - Limited view by role</p><p class='muted'>Please log in using your Emp Code and PIN. No one can view another person's login.</p><form method='post' action='/login'><label>Emp Code</label><input name='emp_code' placeholder='e.g. EMP001' required><label>PIN - 4 digits</label><input name='pin' type='password' inputmode='numeric' maxlength='4' placeholder='4-digit PIN' required><button class='primary'>Login</button></form><div class='notice' style='margin-top:12px'><b>First time?</b><br>For first-time login, please collect your PIN from the Travel Desk.<br>If you do not know your PIN, please contact the Travel Desk. The Travel Desk will set / reset your PIN.</div></div></div></body></html>"
             self.send_response(200); self.send_header("Content-Type","text/html"); self.end_headers(); self.wfile.write(login_html.encode()); return
         if parsed.path == "/logout":
             self.send_response(303); self.send_header("Location","/login"); self.send_header("Set-Cookie","session=; Path=/; Max-Age=0"); self.end_headers(); return
@@ -241,10 +325,17 @@ class H(BaseHTTPRequestHandler):
                 self.send_response(200); self.send_header("Content-Type","image/png"); self.send_header("Content-Length",str(len(data))); self.end_headers(); self.wfile.write(data); return
             except:
                 self.send_response(404); self.end_headers(); return
+        if parsed.path == "/backup":
+            _b = {"employees": load_json("employees.json", EMP_DEFAULT), "requests": load_json("travel_requests.json", REQ_DEFAULT), "agencies": load_json("agency_contacts.json", AGENCY_DEFAULT)}
+            _body = json.dumps(_b, indent=2).encode()
+            self.send_response(200); self.send_header("Content-Type","application/json"); self.send_header("Content-Disposition","attachment; filename=ascend-travel-portal-backup.json"); self.send_header("Content-Length", str(len(_body))); self.end_headers(); self.wfile.write(_body); return
         if parsed.path == "/template.csv":
-            out = "Name,Emp Code,Department,Role,Email,WhatsApp Number\nPriya Sharma,EMP001,Sales,Requestor,priya@ascend.com,9876543210\nRajesh,HOD001,Sales,Approver,rajesh@ascend.com,9876543212\n"
+            out = "Name,Emp Code,Department,Role,Email,WhatsApp Number,Reporting Manager,Manager Emp Code\nPriya Sharma,EMP001,Sales,Requestor,priya@ascend.com,9876543210,Rajesh,HOD001\nArun Kumar,EMP002,Operations,Requestor,arun@ascend.com,9876543211,Meena,HOD002\nRajesh,HOD001,Sales,Approver,rajesh@ascend.com,9876543212,Suresh,MGR001\nMeena,HOD002,Operations,Approver,meena@ascend.com,9876543213,Suresh,MGR001\nSuresh,MGR001,HR,Senior Approver,suresh@ascend.com,9876543214,,\n"
             self.send_response(200); self.send_header("Content-Type","text/csv"); self.send_header("Content-Disposition","attachment; filename=Employee_HOD_List_Template.csv"); self.end_headers(); self.wfile.write(out.encode()); return
         if parsed.path == "/report.csv":
+            _me_csv = check_token(parse_cookies(self).get("session",""), load_json("employees.json", EMP_DEFAULT))
+            if not _me_csv or _me_csv.get("role") not in ("Travel Desk","Senior Approver"):
+                self.send_response(303); self.send_header("Location","/?tab=request"); self.end_headers(); return
             reqs = load_json("travel_requests.json", REQ_DEFAULT)
             f_month=qv("month"); f_dept=qv("dept"); f_type=qv("type"); f_status=qv("status"); f_agency=qv("agency")
             rep=reqs
@@ -300,6 +391,26 @@ class H(BaseHTTPRequestHandler):
         self._me=_me_chk
 
         # File upload
+        if self.path=="/restore_backup":
+            try:
+                _ln=int(self.headers.get("Content-Length",0)); _raw=self.rfile.read(_ln); _ct=self.headers.get("Content-Type",""); _m=re.search(r"boundary=([^;]+)", _ct); _txt=""
+                if _m:
+                    _bnd=_m.group(1).strip().strip('"').encode(); _parts=_raw.split(b"--"+_bnd)
+                    for _part in _parts:
+                        if b"Content-Disposition" in _part and b"filename=" in _part:
+                            _idx=_part.find(b"\r\n\r\n")
+                            if _idx!=-1:
+                                _body=_part[_idx+4:]
+                                if _body.endswith(b"\r\n"): _body=_body[:-2]
+                                _txt=_body.decode("utf-8-sig", errors="ignore"); break
+                if _txt:
+                    _d=json.loads(_txt)
+                    if isinstance(_d, dict):
+                        if isinstance(_d.get("employees"), list): save_json("employees.json", _d["employees"])
+                        if isinstance(_d.get("requests"), list): save_json("travel_requests.json", _d["requests"])
+                        if isinstance(_d.get("agencies"), list): save_json("agency_contacts.json", _d["agencies"])
+            except Exception as e: print("Restore failed", e)
+            self.send_response(303); self.send_header("Location","/?tab=people#people-list"); self.end_headers(); return
         if self.path=="/upload_csv":
             try:
                 ln2=int(self.headers.get("Content-Length",0))
@@ -325,7 +436,7 @@ class H(BaseHTTPRequestHandler):
                     if rows: save_json("employees.json", rows)
             except Exception as e:
                 print("Upload failed", e)
-            self.send_response(303); self.send_header("Location","/?tab=people"); self.end_headers(); return
+            self.send_response(303); self.send_header("Location","/?tab=people#people-list"); self.end_headers(); return
         ln=int(self.headers.get("Content-Length",0)); data=parse_qs(self.rfile.read(ln).decode())
         def v(k): return data.get(k,[""])[0]
         reqs=load_json("travel_requests.json",REQ_DEFAULT); emps=load_json("employees.json",EMP_DEFAULT)
@@ -334,14 +445,14 @@ class H(BaseHTTPRequestHandler):
             _me2=getattr(self,"_me",None)
             if _me2 and _me2.get("role")!="Travel Desk":
                 emp=[_me2["name"], _me2.get("dept","")]
-            new_r={"id":int(time.time()*1000),"name":emp[0],"dept":emp[1] if len(emp)>1 else "","hod":v("hod"),"type":v("type"),"from_city":v("from_city"),"to_city":v("to_city"),"date":v("date"),"return_date":v("return_date"),"time":v("time"),"pickup":v("pickup"),"drop":v("drop"),"pax":v("pax") or 1,"purpose":v("purpose"),"status":"Pending HOD Approval","ref":"","agency":v("agency") or ("AVIS" if v("type")=="Cab" else "Bala Travels")}
+            new_r={"id":int(time.time()*1000),"name":emp[0],"dept":emp[1] if len(emp)>1 else "","hod":v("hod"),"type":v("type"),"from_city":v("from_city"),"to_city":v("to_city"),"date":v("date"),"return_date":v("return_date"),"time":v("time"),"pickup":v("pickup"),"drop":v("drop"),"pax":v("pax") or 1,"purpose":v("purpose"),"status":"Pending HOD Approval","ref":"","agency":(v("agency") if v("agency") not in ("", "Select Agency") else "")}
             reqs.insert(0,new_r)
         elif self.path=="/add_emp":
             _me3=getattr(self,"_me",None)
             if not _me3 or _me3.get("role")!="Travel Desk":
                 self.send_response(303); self.send_header("Location","/"); self.end_headers(); return
             _pin=v("pin").strip() or default_pin(v("emp_code"))
-            emps.append({"name":v("name"),"emp_code":v("emp_code"),"dept":v("dept"),"role":v("role") or "Requestor","email":v("email"),"phone":v("phone"),"pin":_pin})
+            emps.append({"name":v("name"),"emp_code":v("emp_code"),"dept":v("dept"),"role":v("role") or "Requestor","email":v("email"),"phone":v("phone"),"manager":v("manager"),"manager_code":v("manager_code"),"pin":_pin})
         elif self.path=="/del_emp":
             _me4=getattr(self,"_me",None)
             if not _me4 or _me4.get("role")!="Travel Desk":
@@ -352,11 +463,11 @@ class H(BaseHTTPRequestHandler):
             if v("name") and not any(a.get("name")==v("name") for a in ags):
                 ags.append({"name":v("name"),"service":v("service"),"email":v("email"),"phone":v("phone"),"contact":v("contact"),"notes":v("notes")})
             save_json("agency_contacts.json", ags)
-            self.send_response(303); self.send_header("Location","/?tab=agency"); self.end_headers(); return
+            self.send_response(303); self.send_header("Location","/?tab=agency#agency-list"); self.end_headers(); return
         elif self.path=="/del_agency":
             ags=[a for a in load_json("agency_contacts.json", AGENCY_DEFAULT) if a.get("name")!=v("name")]
             save_json("agency_contacts.json", ags)
-            self.send_response(303); self.send_header("Location","/?tab=agency"); self.end_headers(); return
+            self.send_response(303); self.send_header("Location","/?tab=agency#agency-list"); self.end_headers(); return
         elif self.path=="/save_agency":
             ags=load_json("agency_contacts.json", AGENCY_DEFAULT)
             for ag in ags:
@@ -364,14 +475,14 @@ class H(BaseHTTPRequestHandler):
                     ag["email"]=v("email"); ag["phone"]=v("phone"); ag["contact"]=v("contact"); ag["notes"]=v("notes"); ag["service"]=v("service") or ag.get("service","")
             save_json("agency_contacts.json", ags)
             # also persist via emps save below will run; redirect to agency tab
-            self.send_response(303); self.send_header("Location","/?tab=agency"); self.end_headers(); return
+            self.send_response(303); self.send_header("Location","/?tab=agency#agency-list"); self.end_headers(); return
         elif self.path=="/reset_pin":
             _me5=getattr(self,'_me',None)
             if not _me5 or _me5.get('role')!='Travel Desk':
                 self.send_response(303); self.send_header('Location','/'); self.end_headers(); return
             for e in emps:
                 if e.get('emp_code')==v('emp_code'): e['pin']=v('pin').strip() or default_pin(e.get('emp_code',''))
-            save_json('employees.json',emps); self.send_response(303); self.send_header('Location','/?tab=people'); self.end_headers(); return
+            save_json('employees.json',emps); self.send_response(303); self.send_header('Location','/?tab=people#people-list'); self.end_headers(); return
         else:
             _me6=getattr(self,'_me',None)
             if self.path in ('/approve_hod','/approve','/reject','/book','/complete') and _me6 and _me6.get('role') not in ('Travel Desk','Approver','Senior Approver','Both'):
@@ -385,7 +496,11 @@ class H(BaseHTTPRequestHandler):
                     elif self.path=="/book": r["status"]="Booked"; r["ref"]=v("ref")
                     elif self.path=="/complete": r["status"]="Completed"
         save_json("travel_requests.json",reqs); save_json("employees.json",emps)
-        self.send_response(303); self.send_header("Location","/"); self.end_headers()
+        _target = "/?tab=request"
+        if self.path in ("/add_emp","/del_emp"): _target = "/?tab=people#people-list"
+        elif self.path == "/add": _target = "/?tab=approvals#req-"+str(new_r["id"]) if self.path=="/add" and 'new_r' in locals() else "/?tab=approvals"
+        elif self.path in ("/approve_hod","/approve","/reject","/book","/complete"): _target = "/?tab=approvals#req-"+str(v("id") or 0)
+        self.send_response(303); self.send_header("Location",_target); self.end_headers()
     def log_message(self,*a): pass
 
 if __name__=="__main__":
