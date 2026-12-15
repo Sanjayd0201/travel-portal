@@ -1,4 +1,4 @@
-# Ascend Travel Portal - ENGLISH ONLY - v2.6.1 - SUPABASE FIX - Limited view by role - No Tanglish
+# Ascend Travel Portal - ENGLISH ONLY - v2.6.2 - SUPABASE URL FIX - Limited view by role - No Tanglish
 # Login: Emp Code + PIN | Change PIN included | Travel Desk only for People + Agency
 
 # ASCEND - Travel Request Portal - REDESIGNED - Demo page style
@@ -55,6 +55,9 @@ from urllib.parse import parse_qs, urlparse
 
 DATA_DIR = os.environ.get("DATA_DIR","").strip()
 SUPABASE_URL = os.environ.get("SUPABASE_URL","").strip().rstrip("/")
+# If user pasted Data API URL ending with /rest/v1 or /rest/v1/, strip it - code adds it itself
+if SUPABASE_URL.endswith("/rest/v1"): SUPABASE_URL = SUPABASE_URL[:-len("/rest/v1")]
+SUPABASE_URL = SUPABASE_URL.rstrip("/")
 SUPABASE_KEY = os.environ.get("SUPABASE_KEY","").strip()
 def _supabase_enabled():
     return bool(SUPABASE_URL and SUPABASE_KEY)
@@ -262,7 +265,7 @@ def render(reqs, emps, q="", tab="request", who="", f_month="", f_dept="", f_typ
     _is_td2 = (who_obj and who_obj.get('role')=='Travel Desk')
     if tab=='reports' and not (who_obj and who_obj.get('role') in ('Travel Desk','Senior Approver')):
         body = '<div class="card"><h2>Access denied</h2><p class="muted">Reports can only be viewed by the Travel Desk and Senior Approver. Requestor and Approver have limited view.</p></div>'
-        html_td = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Ascend - Travel Request Portal</title><style>"+CSS+"</style></head><body><div style='background:#ffcc00;color:#000;text-align:center;padding:8px;font-weight:900'>VERSION v2.6.1 - SUPABASE FIX - LIMITED VIEW ACTIVE</div><div class=\"wrap\"><div class=\"tabs\">"+tabs_html+"</div>"+who_bar+"<div style=\"margin-top:14px\">"+body+"</div></div></body></html>"
+        html_td = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Ascend - Travel Request Portal</title><style>"+CSS+"</style></head><body><div style='background:#ffcc00;color:#000;text-align:center;padding:8px;font-weight:900'>VERSION v2.6.2 - SUPABASE URL FIX - LIMITED VIEW ACTIVE</div><div class=\"wrap\"><div class=\"tabs\">"+tabs_html+"</div>"+who_bar+"<div style=\"margin-top:14px\">"+body+"</div></div></body></html>"
         return html_td
     if tab in ('people','agency') and not _is_td2:
         body = '<div class="card"><h2>Access denied</h2><p class="muted">People and Agency Contacts can only be viewed and edited by the Travel Desk. You can only view your own requests / approvals.</p></div>'
@@ -274,7 +277,7 @@ def render(reqs, emps, q="", tab="request", who="", f_month="", f_dept="", f_typ
     elif tab=="reports": body = reports_panel
     elif tab=="agency": body = agency_panel
     else: body = request_panel
-    html = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Ascend - Travel Request Portal</title><style>"+CSS+"</style></head><body><div style='background:#ffcc00;color:#000;text-align:center;padding:8px;font-weight:900;font-size:15px'>VERSION v2.6.1 - SUPABASE FIX - LIMITED VIEW ACTIVE</div><header><div class=\"in\"><img src=\"/logo.png\" onerror=\"this.style.display='none'\"><div><h1>Ascend Performance Materials India Pvt Ltd</h1><p>Travel Request Portal - Request - HOD Approval - Travel Desk - AVIS / Bala Travels</p></div></div></header><div class=\"wrap\"><div class=\"tabs\">"+tabs_html+"</div>"+who_bar+"<div class=\"stats\" style=\"margin-top:14px\"><div class=\"card\"><b>"+str(len(visible))+"</b><br>Total</div><div class=\"card\"><b>"+str(cnt("Pending"))+"</b><br>Pending</div><div class=\"card\"><b>"+str(sum(1 for r in visible if r["status"].startswith("Forwarded to")))+"</b><br>Forwarded to AVIS</div><div class=\"card\"><b>"+str(cnt("Approved - Book by Me"))+"</b><br>Book by Me</div><div class=\"card\"><b>"+str(cnt("Booked"))+"</b><br>Booked</div><div class=\"card\"><b>"+str(cnt("Completed"))+"</b><br>Completed</div></div><div style=\"margin-top:14px\">"+body+"</div></div></body></html>"
+    html = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Ascend - Travel Request Portal</title><style>"+CSS+"</style></head><body><div style='background:#ffcc00;color:#000;text-align:center;padding:8px;font-weight:900;font-size:15px'>VERSION v2.6.2 - SUPABASE URL FIX - LIMITED VIEW ACTIVE</div><header><div class=\"in\"><img src=\"/logo.png\" onerror=\"this.style.display='none'\"><div><h1>Ascend Performance Materials India Pvt Ltd</h1><p>Travel Request Portal - Request - HOD Approval - Travel Desk - AVIS / Bala Travels</p></div></div></header><div class=\"wrap\"><div class=\"tabs\">"+tabs_html+"</div>"+who_bar+"<div class=\"stats\" style=\"margin-top:14px\"><div class=\"card\"><b>"+str(len(visible))+"</b><br>Total</div><div class=\"card\"><b>"+str(cnt("Pending"))+"</b><br>Pending</div><div class=\"card\"><b>"+str(sum(1 for r in visible if r["status"].startswith("Forwarded to")))+"</b><br>Forwarded to AVIS</div><div class=\"card\"><b>"+str(cnt("Approved - Book by Me"))+"</b><br>Book by Me</div><div class=\"card\"><b>"+str(cnt("Booked"))+"</b><br>Booked</div><div class=\"card\"><b>"+str(cnt("Completed"))+"</b><br>Completed</div></div><div style=\"margin-top:14px\">"+body+"</div></div></body></html>"
     return html
 
 def parse_csv_text(text):
