@@ -194,7 +194,7 @@ def hods_from(emps):
             out.append({"name":e["name"],"dept":e.get("dept",""),"email":e.get("email",""),"phone":e.get("phone",""),"role":e.get("role","")})
     return out
 def avis_msg(r):
-    return "Hi "+str(r.get("agency") or "Agency")+" Team, Approved cab booking. Employee: "+str(r.get("name",""))+" ("+str(r.get("dept",""))+") | Date: "+str(r.get("date",""))+" | Pickup: "+str(r.get("pickup",""))+" -> Drop: "+str(r.get("drop",""))+" | Time: "+str(r.get("time",""))+" | Purpose: "+str(r.get("purpose",""))+" Please confirm. Thanks!"
+    return "Hi "+str(r.get("agency") or "Agency")+" Team, Please find the Approved cab booking for the given details. Employee Name: "+str(r.get("name",""))+" ("+str(r.get("dept",""))+") | Pickup Date: "+str(r.get("date",""))+" | Pickup Location: "+str(r.get("pickup",""))+" -> Drop: "+str(r.get("drop",""))+" | Pickup time: "+str(r.get("time",""))+" | Purpose: "+str(r.get("purpose",""))+" Please confirm. Thanks!"
 
 CSS = """
 html{scroll-behavior:auto}*{box-sizing:border-box}body{margin:0;font-family:Inter,system-ui,Arial;background:#eef2f7;color:#0f172a}
