@@ -1,4 +1,4 @@
-# Ascend Travel Portal - ENGLISH ONLY - v2.6.3 - SUPABASE EMPTY FIX - Limited view by role - No Tanglish
+# Ascend Travel Portal - ENGLISH ONLY - v2.6.4 - SUPABASE SECRET KEY + DEBUG - Limited view by role - No Tanglish
 # Login: Emp Code + PIN | Change PIN included | Travel Desk only for People + Agency
 
 # ASCEND - Travel Request Portal - REDESIGNED - Demo page style
@@ -63,32 +63,83 @@ def _supabase_enabled():
     return bool(SUPABASE_URL and SUPABASE_KEY)
 def _supabase_key_for(fn):
     return {"employees.json":"employees","travel_requests.json":"requests","agency_contacts.json":"agencies"}.get(fn, fn)
+SUPABASE_LAST_ERROR = {"read": "", "write": ""}
 def _supabase_get(key):
     try:
-        import urllib.request
+        import urllib.request, urllib.error
         _url = SUPABASE_URL + "/rest/v1/portal_data?key=eq." + urllib.parse.quote(key) + "&select=data"
         _req = urllib.request.Request(_url, headers={"apikey": SUPABASE_KEY, "Authorization": "Bearer " + SUPABASE_KEY})
         with urllib.request.urlopen(_req, timeout=10) as _r:
             _rows = json.loads(_r.read().decode())
             if isinstance(_rows, list):
                 if _rows and _rows[0].get("data") is not None:
+                    SUPABASE_LAST_ERROR["read"] = ""
                     return _rows[0]["data"]
-                return []  # empty table -> empty list, NOT None (so caller pushes local data up)
+                SUPABASE_LAST_ERROR["read"] = ""
+                return []
     except Exception as _e:
-        print("Supabase read failed", key, _e)
+        try:
+            _body = _e.read().decode() if hasattr(_e, "read") else ""
+        except Exception:
+            _body = ""
+        SUPABASE_LAST_ERROR["read"] = str(_e) + " | " + _body[:300]
+        print("Supabase read failed", key, SUPABASE_LAST_ERROR["read"])
     return None
 def _supabase_set(key, data):
+    import urllib.request, urllib.error
+    _body = json.dumps([{"key": key, "data": data}]).encode()
+    _hdr = {"apikey": SUPABASE_KEY, "Authorization": "Bearer " + SUPABASE_KEY, "Content-Type": "application/json", "Prefer": "resolution=merge-duplicates,return=minimal"}
+    # Try 1: POST upsert
     try:
-        import urllib.request
         _url = SUPABASE_URL + "/rest/v1/portal_data?on_conflict=key"
-        _body = json.dumps([{"key": key, "data": data}]).encode()
-        _req = urllib.request.Request(_url, data=_body, method="POST", headers={"apikey": SUPABASE_KEY, "Authorization": "Bearer " + SUPABASE_KEY, "Content-Type": "application/json", "Prefer": "resolution=merge-duplicates"})
+        _req = urllib.request.Request(_url, data=_body, method="POST", headers=_hdr)
         with urllib.request.urlopen(_req, timeout=10) as _r:
             _r.read()
+        SUPABASE_LAST_ERROR["write"] = ""
         return True
     except Exception as _e:
-        print("Supabase write failed", key, _e)
-        return False
+        try:
+            _b = _e.read().decode() if hasattr(_e, "read") else ""
+        except Exception:
+            _b = ""
+        SUPABASE_LAST_ERROR["write"] = "POST " + str(_e) + " | " + _b[:300]
+        print("Supabase write POST failed", key, SUPABASE_LAST_ERROR["write"])
+    # Try 2: PATCH existing row (works when POST upsert is blocked)
+    try:
+        _url2 = SUPABASE_URL + "/rest/v1/portal_data?key=eq." + urllib.parse.quote(key)
+        _body2 = json.dumps({"data": data}).encode()
+        _req2 = urllib.request.Request(_url2, data=_body2, method="PATCH", headers=_hdr)
+        with urllib.request.urlopen(_req2, timeout=10) as _r2:
+            _r2.read()
+        # PATCH returns 204 even when 0 rows matched, so check by reading back
+        _chk = _supabase_get(key)
+        if isinstance(_chk, list) and len(_chk) == len(data if isinstance(data, list) else []):
+            SUPABASE_LAST_ERROR["write"] = ""
+            return True
+        # 0 rows matched -> fall through to plain POST insert
+    except Exception as _e2:
+        try:
+            _b2 = _e2.read().decode() if hasattr(_e2, "read") else ""
+        except Exception:
+            _b2 = ""
+        SUPABASE_LAST_ERROR["write"] += " | PATCH " + str(_e2) + " | " + _b2[:200]
+        print("Supabase write PATCH failed", key, SUPABASE_LAST_ERROR["write"])
+    # Try 3: plain POST insert (no on_conflict)
+    try:
+        _url3 = SUPABASE_URL + "/rest/v1/portal_data"
+        _req3 = urllib.request.Request(_url3, data=_body, method="POST", headers=_hdr)
+        with urllib.request.urlopen(_req3, timeout=10) as _r3:
+            _r3.read()
+        SUPABASE_LAST_ERROR["write"] = ""
+        return True
+    except Exception as _e3:
+        try:
+            _b3 = _e3.read().decode() if hasattr(_e3, "read") else ""
+        except Exception:
+            _b3 = ""
+        SUPABASE_LAST_ERROR["write"] += " | INSERT " + str(_e3) + " | " + _b3[:200]
+        print("Supabase write INSERT failed", key, SUPABASE_LAST_ERROR["write"])
+    return False
 def _path(fn):
     if DATA_DIR:
         try: os.makedirs(DATA_DIR, exist_ok=True)
@@ -242,7 +293,7 @@ def render(reqs, emps, q="", tab="request", who="", f_month="", f_dept="", f_typ
     _role = who_obj.get('role','') if who_obj else ''
     _is_td_bar = (who_obj and who_obj.get('role')=='Travel Desk')
     _who_line = who + ' | ' + str(who_obj.get('emp_code','') if who_obj else '') + (' | ' + _role if _is_td_bar else '') + ' | ' + str(who_obj.get('dept','') if who_obj else '')
-    _who_note = 'Requestor sees only their own requests. Approver sees only their own department approvals. Senior Approver sees HOD travel. Travel Desk sees all. | Version: v2.5 - Limited view by role' if _is_td_bar else ''
+    _who_note = 'Requestor sees only their own requests. Approver sees only their own department approvals. Senior Approver sees HOD travel. Travel Desk sees all. | Supabase: Version: v2.6.4 - Limited view by role' if _is_td_bar else ''
     who_bar = '<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><b>Logged in:</b> '+_who_line+('<br><span class="muted">'+_who_note+'</span>' if _who_note else '')+'</div><a href="/change-pin" style="background:#fff;color:#0e4a7a;padding:9px 12px;border-radius:8px;text-decoration:none;font-weight:800;font-size:13px">Change PIN</a><form method="post" action="/logout" style="margin:0"><button class="red">Logout</button></form></div>'
     request_panel = '<div class="grid"><div class="card"><h2>New Travel Request</h2><form method="post" action="/add"><label>Employee Name</label><select name="emp">'+emp_opts+'</select><label>Approver / Reporting Manager - select your manager</label><select name="hod">'+hod_opts+'</select><label>Travel Type</label><select name="type"><option>Cab</option><option>Flight</option><option>Hotel</option><option>Flight + Hotel</option><option>Cab + Flight + Hotel</option></select><label>Agency - Choose vendor (list from Agency Contacts - you can add / change vendors there)</label><select name="agency" required>' + agency_opts + '</select><label>From City</label><input name="from_city" placeholder="Chennai"><label>To City</label><input name="to_city" placeholder="Bengaluru"><label>Travel Date</label><input name="date" type="date"><label>Return Date</label><input name="return_date" type="date"><label>Pickup Time</label><input name="time" type="time"><label>Pickup Location</label><input name="pickup" placeholder="Office / Home"><label>Drop Location</label><input name="drop" placeholder="Airport / Hotel"><label>Passengers</label><input name="pax" type="number" value="1"><label>Purpose</label><textarea name="purpose" placeholder="Client meeting..."></textarea><button class="primary">Submit Request</button></form></div><div><div class="card"><h2>Requests</h2><form method="get"><input type="hidden" name="tab" value="request"><input type="hidden" name="who" value="'+who+'"><input name="q" value="'+q+'" placeholder="Search by employee name..."><button>Search</button></form><br>'+(cards or '<p>No requests</p>')+'</div></div></div>'
     approvals_panel = '<div class="card"><h2>Requests / Approvals</h2><form method="get"><input type="hidden" name="tab" value="approvals"><input type="hidden" name="who" value="'+who+'"><input name="q" value="'+q+'" placeholder="Search by employee name..."><button>Search</button></form><br>'+(cards or '<p>No requests</p>')+'</div>'
@@ -267,7 +318,7 @@ def render(reqs, emps, q="", tab="request", who="", f_month="", f_dept="", f_typ
     _is_td2 = (who_obj and who_obj.get('role')=='Travel Desk')
     if tab=='reports' and not (who_obj and who_obj.get('role') in ('Travel Desk','Senior Approver')):
         body = '<div class="card"><h2>Access denied</h2><p class="muted">Reports can only be viewed by the Travel Desk and Senior Approver. Requestor and Approver have limited view.</p></div>'
-        html_td = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Ascend - Travel Request Portal</title><style>"+CSS+"</style></head><body><div style='background:#ffcc00;color:#000;text-align:center;padding:8px;font-weight:900'>VERSION v2.6.3 - SUPABASE EMPTY FIX - LIMITED VIEW ACTIVE</div><div class=\"wrap\"><div class=\"tabs\">"+tabs_html+"</div>"+who_bar+"<div style=\"margin-top:14px\">"+body+"</div></div></body></html>"
+        html_td = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><title>Ascend - Travel Request Portal</title><style>"+CSS+"</style></head><body><div style='background:#ffcc00;color:#000;text-align:center;padding:8px;font-weight:900'>VERSION v2.6.4 - SUPABASE SECRET KEY + DEBUG - LIMITED VIEW ACTIVE</div><div class=\"wrap\"><div class=\"tabs\">"+tabs_html+"</div>"+who_bar+"<div style=\"margin-top:14px\">"+body+"</div></div></body></html>"
         return html_td
     if tab in ('people','agency') and not _is_td2:
         body = '<div class="card"><h2>Access denied</h2><p class="muted">People and Agency Contacts can only be viewed and edited by the Travel Desk. You can only view your own requests / approvals.</p></div>'
@@ -279,7 +330,7 @@ def render(reqs, emps, q="", tab="request", who="", f_month="", f_dept="", f_typ
     elif tab=="reports": body = reports_panel
     elif tab=="agency": body = agency_panel
     else: body = request_panel
-    html = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Ascend - Travel Request Portal</title><style>"+CSS+"</style></head><body><div style='background:#ffcc00;color:#000;text-align:center;padding:8px;font-weight:900;font-size:15px'>VERSION v2.6.3 - SUPABASE EMPTY FIX - LIMITED VIEW ACTIVE</div><header><div class=\"in\"><img src=\"/logo.png\" onerror=\"this.style.display='none'\"><div><h1>Ascend Performance Materials India Pvt Ltd</h1><p>Travel Request Portal - Request - HOD Approval - Travel Desk - AVIS / Bala Travels</p></div></div></header><div class=\"wrap\"><div class=\"tabs\">"+tabs_html+"</div>"+who_bar+"<div class=\"stats\" style=\"margin-top:14px\"><div class=\"card\"><b>"+str(len(visible))+"</b><br>Total</div><div class=\"card\"><b>"+str(cnt("Pending"))+"</b><br>Pending</div><div class=\"card\"><b>"+str(sum(1 for r in visible if r["status"].startswith("Forwarded to")))+"</b><br>Forwarded to AVIS</div><div class=\"card\"><b>"+str(cnt("Approved - Book by Me"))+"</b><br>Book by Me</div><div class=\"card\"><b>"+str(cnt("Booked"))+"</b><br>Booked</div><div class=\"card\"><b>"+str(cnt("Completed"))+"</b><br>Completed</div></div><div style=\"margin-top:14px\">"+body+"</div></div></body></html>"
+    html = "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Ascend - Travel Request Portal</title><style>"+CSS+"</style></head><body><div style='background:#ffcc00;color:#000;text-align:center;padding:8px;font-weight:900;font-size:15px'>VERSION v2.6.4 - SUPABASE SECRET KEY + DEBUG - LIMITED VIEW ACTIVE</div><header><div class=\"in\"><img src=\"/logo.png\" onerror=\"this.style.display='none'\"><div><h1>Ascend Performance Materials India Pvt Ltd</h1><p>Travel Request Portal - Request - HOD Approval - Travel Desk - AVIS / Bala Travels</p></div></div></header><div class=\"wrap\"><div class=\"tabs\">"+tabs_html+"</div>"+who_bar+"<div class=\"stats\" style=\"margin-top:14px\"><div class=\"card\"><b>"+str(len(visible))+"</b><br>Total</div><div class=\"card\"><b>"+str(cnt("Pending"))+"</b><br>Pending</div><div class=\"card\"><b>"+str(sum(1 for r in visible if r["status"].startswith("Forwarded to")))+"</b><br>Forwarded to AVIS</div><div class=\"card\"><b>"+str(cnt("Approved - Book by Me"))+"</b><br>Book by Me</div><div class=\"card\"><b>"+str(cnt("Booked"))+"</b><br>Booked</div><div class=\"card\"><b>"+str(cnt("Completed"))+"</b><br>Completed</div></div><div style=\"margin-top:14px\">"+body+"</div></div></body></html>"
     return html
 
 def parse_csv_text(text):
@@ -353,6 +404,14 @@ class H(BaseHTTPRequestHandler):
             for r in rep: w.writerow([r.get("id",""),r.get("date",""),r.get("name",""),r.get("dept",""),r.get("hod",""),r.get("type",""),r.get("from_city",""),r.get("to_city",""),r.get("return_date",""),r.get("purpose",""),r.get("status",""),r.get("agency",""),r.get("ref","")])
             data=buf.getvalue().encode()
             self.send_response(200); self.send_header("Content-Type","text/csv"); self.send_header("Content-Disposition","attachment; filename=Travel_Report.csv"); self.end_headers(); self.wfile.write(data); return
+        if parsed.path == "/debug-supabase":
+            _me_dbg = check_token(parse_cookies(self).get("session",""), load_json("employees.json", EMP_DEFAULT))
+            if not _me_dbg or _me_dbg.get("role") != "Travel Desk":
+                self.send_response(303); self.send_header("Location","/login"); self.end_headers(); return
+            _test = _supabase_set("test", [])
+            _rd = _supabase_get("test")
+            _html = "<h2>Supabase Debug</h2><p>Enabled: " + str(_supabase_enabled()) + "</p><p>URL: " + (SUPABASE_URL[:40] + "..." if SUPABASE_URL else "(empty)") + "</p><p>Key prefix: " + SUPABASE_KEY[:14] + "</p><p>Write test: " + str(_test) + "</p><p>Read test: " + str(_rd) + "</p><p>Last read error: " + SUPABASE_LAST_ERROR.get("read","") + "</p><p>Last write error: " + SUPABASE_LAST_ERROR.get("write","") + "</p><p><a href='/?tab=people'>Back</a></p>"
+            self.send_response(200); self.send_header("Content-Type","text/html"); self.end_headers(); self.wfile.write(_html.encode()); return
         emps_g = load_json("employees.json",EMP_DEFAULT); me_g = check_token(parse_cookies(self).get("session",""), emps_g)
         html = render(load_json("travel_requests.json",REQ_DEFAULT), emps_g, qv("q"), qv("tab") or "request", me_g, qv("month"), qv("dept"), qv("type"), qv("status"), qv("agency"), load_json("agency_contacts.json", AGENCY_DEFAULT))
         self.send_response(200); self.send_header("Content-Type","text/html"); self.end_headers(); self.wfile.write(html.encode())
