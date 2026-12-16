@@ -1,4 +1,4 @@
-# Ascend Travel Portal - ENGLISH ONLY - v2.7.7 - HIDE FIELDS UNTIL TRAVEL TYPE SELECTED - Dynamic Agency + Mobile Number - Limited view by role - No Tanglish
+# Ascend Travel Portal - ENGLISH ONLY - v2.7.8 - EMAIL LOOKUP CASE FIX - Dynamic Agency + Mobile Number - Limited view by role - No Tanglish
 # Login: Emp Code + PIN | Change PIN included | Travel Desk only for People + Agency
 
 # ASCEND - Travel Request Portal - REDESIGNED - Demo page style
@@ -34,13 +34,13 @@ from email.mime.text import MIMEText
 
 def _emp_email(emps, name):
     for e in emps:
-        if e.get("name","")==name and e.get("email"):
+        if str(e.get("name","")).strip().lower()==str(name or "").strip().lower() and e.get("email"):
             return e.get("email")
     return ""
 
 def _agency_email(agencies, name):
     for a in (agencies or []):
-        if a.get("name","")==name and a.get("email"):
+        if str(a.get("name","")).strip().lower()==str(name or "").strip().lower() and a.get("email"):
             return a.get("email")
     return ""
 
