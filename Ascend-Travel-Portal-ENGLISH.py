@@ -1,4 +1,4 @@
-# Ascend Travel Portal - ENGLISH ONLY - v2.8.1 - LOG EVERY POST - Dynamic Agency + Mobile Number - Limited view by role - No Tanglish
+# Ascend Travel Portal - ENGLISH ONLY - v2.8.3 - SMTP FORCE IPv4 - Dynamic Agency + Mobile Number - Limited view by role - No Tanglish
 # Login: Emp Code + PIN | Change PIN included | Travel Desk only for People + Agency
 
 # ASCEND - Travel Request Portal - REDESIGNED - Demo page style
@@ -59,18 +59,28 @@ def send_notify(subject, body, to_list):
         # de-duplicate, keep order
         seen=set(); to_list=[x for x in to_list if not (x in seen or seen.add(x))]
         port = int(os.environ.get("SMTP_PORT","587") or 587)
+        # Render free instances often fail on IPv6 -> force IPv4 for SMTP
+        _connect_host = host
+        try:
+            import socket as _socket
+            _infos = _socket.getaddrinfo(host, port, _socket.AF_INET, _socket.SOCK_STREAM)
+            if _infos:
+                _connect_host = _infos[0][4][0]
+                print("SMTP IPv4:", _connect_host, "for", host, flush=True)
+        except Exception as _e:
+            print("SMTP IPv4 resolve failed, using hostname:", _e, flush=True)
         msg = MIMEText(body, "plain", "utf-8")
         msg["Subject"] = subject
         msg["From"] = user
         msg["To"] = ", ".join(to_list)
-        with smtplib.SMTP(host, port, timeout=20) as s:
-            s.ehlo(); s.starttls(); s.ehlo()
+        with smtplib.SMTP(_connect_host, port, timeout=20) as s:
+            s.ehlo(); s.starttls(server_hostname=host); s.ehlo()
             s.login(user, pwd)
             s.sendmail(user, to_list, msg.as_string())
         print("Email sent:", subject, "->", to_list, flush=True)
         return True
     except Exception as e:
-        print("Email failed:", e, flush=True)
+        print("Email failed: host=", host, "port=", port, "error=", e, flush=True)
         return False
 
 def notify_for(action, r, emps, agencies=None):
