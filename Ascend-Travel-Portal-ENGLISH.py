@@ -1,4 +1,4 @@
-# Ascend Travel Portal - ENGLISH ONLY - v2.8.3 - SMTP FORCE IPv4 - Dynamic Agency + Mobile Number - Limited view by role - No Tanglish
+# Ascend Travel Portal - ENGLISH ONLY - v2.8.4 - SMTP SSL 465 SUPPORT - Dynamic Agency + Mobile Number - Limited view by role - No Tanglish
 # Login: Emp Code + PIN | Change PIN included | Travel Desk only for People + Agency
 
 # ASCEND - Travel Request Portal - REDESIGNED - Demo page style
@@ -73,6 +73,12 @@ def send_notify(subject, body, to_list):
         msg["Subject"] = subject
         msg["From"] = user
         msg["To"] = ", ".join(to_list)
+        if port == 465:
+            # SSL direct (port 465) - no STARTTLS
+            _ctx = __import__("ssl").create_default_context()
+            with smtplib.SMTP_SSL(_connect_host, port, timeout=20, context=_ctx, server_hostname=host) as s:
+                s.ehlo(); s.login(user, pwd); s.sendmail(user, to_list, msg.as_string())
+            print("Email sent:", subject, "->", to_list, flush=True); return True
         with smtplib.SMTP(_connect_host, port, timeout=20) as s:
             s.ehlo(); s.starttls(server_hostname=host); s.ehlo()
             s.login(user, pwd)
