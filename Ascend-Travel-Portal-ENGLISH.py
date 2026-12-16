@@ -1,4 +1,4 @@
-# Ascend Travel Portal v2.6.7 - DYNAMIC AGENCY - - ENGLISH ONLY - v2.6.8 - MOBILE NUMBER - Limited view by role - No Tanglish
+# Ascend Travel Portal - ENGLISH ONLY - v2.6.9 - EMAIL ALERTS (OUTLOOK + GMAIL) - Dynamic Agency + Mobile Number - Limited view by role - No Tanglish
 # Login: Emp Code + PIN | Change PIN included | Travel Desk only for People + Agency
 
 # ASCEND - Travel Request Portal - REDESIGNED - Demo page style
@@ -22,6 +22,91 @@ def _save_td_pin(new_pin):
         with open('traveldesk_pin.json','w') as _f: json.dump({'pin':str(new_pin)}, _f)
     except: pass
 
+
+
+# --- Email Notifications via Outlook SMTP (Microsoft 365) ---
+# Setup in Render Environment - OUTLOOK: SMTP_HOST=smtp.office365.com, SMTP_PORT=587,
+# Setup in Render Environment - GMAIL: SMTP_HOST=smtp.gmail.com, SMTP_PORT=587,
+# SMTP_USER=Travel Desk mail, SMTP_PASS=App Password, NOTIFY_EMAIL=Travel Desk mail
+# No password is stored in code. If SMTP vars are missing, emails are skipped safely.
+import smtplib
+from email.mime.text import MIMEText
+
+def _emp_email(emps, name):
+    for e in emps:
+        if e.get("name","")==name and e.get("email"):
+            return e.get("email")
+    return ""
+
+def _agency_email(agencies, name):
+    for a in (agencies or []):
+        if a.get("name","")==name and a.get("email"):
+            return a.get("email")
+    return ""
+
+def send_notify(subject, body, to_list):
+    try:
+        host = os.environ.get("SMTP_HOST","").strip()
+        user = os.environ.get("SMTP_USER","").strip()
+        pwd = os.environ.get("SMTP_PASS","").strip()
+        if not host or not user or not pwd:
+            return False
+        to_list = [x.strip() for x in (to_list or []) if x and "@" in str(x)]
+        if not to_list:
+            return False
+        # de-duplicate, keep order
+        seen=set(); to_list=[x for x in to_list if not (x in seen or seen.add(x))]
+        port = int(os.environ.get("SMTP_PORT","587") or 587)
+        msg = MIMEText(body, "plain", "utf-8")
+        msg["Subject"] = subject
+        msg["From"] = user
+        msg["To"] = ", ".join(to_list)
+        with smtplib.SMTP(host, port, timeout=20) as s:
+            s.ehlo(); s.starttls(); s.ehlo()
+            s.login(user, pwd)
+            s.sendmail(user, to_list, msg.as_string())
+        print("Email sent:", subject, "->", to_list)
+        return True
+    except Exception as e:
+        print("Email failed:", e)
+        return False
+
+def notify_for(action, r, emps, agencies=None):
+    try:
+        agencies = agencies if agencies is not None else load_json("agency_contacts.json", AGENCY_DEFAULT)
+        td = os.environ.get("NOTIFY_EMAIL","").strip() or os.environ.get("SMTP_USER","").strip()
+        req_email = _emp_email(emps, r.get("name",""))
+        hod_email = _emp_email(emps, r.get("hod",""))
+        ag_email = _agency_email(agencies, r.get("agency",""))
+        base = "\n".join([
+            "Employee: "+str(r.get("name",""))+" ("+str(r.get("dept",""))+")",
+            "Travel Type: "+str(r.get("type","")),
+            "Route: "+str(r.get("from_city",""))+" - "+str(r.get("to_city","")),
+            "Date: "+str(r.get("date",""))+(" | Return: "+str(r.get("return_date","")) if r.get("return_date") else ""),
+            "Time: "+str(r.get("time","")),
+            "Pickup: "+str(r.get("pickup","")),
+            "Drop: "+str(r.get("drop","")),
+            "Purpose: "+str(r.get("purpose","")),
+            "Agency: "+str(r.get("agency","")),
+            "Status: "+str(r.get("status","")),
+            ("Booking Ref: "+str(r.get("ref","")) if r.get("ref") else ""),
+            "",
+            "Please open the Travel Request Portal to take action.",
+        ])
+        if action=="new":
+            send_notify("New Travel Request - "+str(r.get("name",""))+" - "+str(r.get("date","")), "A new travel request needs HOD approval.\n\n"+base, [hod_email, td])
+        elif action=="hod_approved":
+            send_notify("HOD Approved - "+str(r.get("name",""))+" - "+str(r.get("date","")), "HOD has approved. Travel Desk action needed.\n\n"+base, [td, req_email])
+        elif action=="forwarded":
+            send_notify("Travel Request Forwarded to "+str(r.get("agency",""))+" - "+str(r.get("name","")), "Travel Desk has forwarded this request to the agency.\n\n"+base, [ag_email, req_email, td])
+        elif action=="book_by_me":
+            send_notify("Travel Request Approved - Book by Me - "+str(r.get("name","")), "Travel Desk has approved. Please book directly.\n\n"+base, [req_email, td])
+        elif action=="rejected":
+            send_notify("Travel Request Rejected - "+str(r.get("name",""))+" - "+str(r.get("date","")), "This travel request was rejected. Please check the portal.\n\n"+base, [req_email, td])
+        elif action=="booked":
+            send_notify("Travel Booked - "+str(r.get("name",""))+" - Ref: "+str(r.get("ref","")), "Booking confirmed.\n\n"+base, [req_email, td])
+    except Exception as e:
+        print("Notify failed:", e)
 
 def default_pin(emp_code):
     d=''.join(c for c in str(emp_code) if c.isdigit())
@@ -511,6 +596,8 @@ class H(BaseHTTPRequestHandler):
                 emp=[_me2["name"], _me2.get("dept","")]
             new_r={"id":int(time.time()*1000),"name":emp[0],"dept":emp[1] if len(emp)>1 else "","hod":v("hod"),"type":v("type"),"from_city":v("from_city"),"to_city":v("to_city"),"date":v("date"),"return_date":v("return_date"),"time":v("time"),"pickup":v("pickup"),"drop":v("drop"),"pax":v("pax") or 1,"purpose":v("purpose"),"status":"Pending HOD Approval","ref":"","agency":(v("agency") if v("agency") not in ("", "Select Agency") else "")}
             reqs.insert(0,new_r)
+            try: notify_for("new", new_r, emps)
+            except Exception as _e: print("notify new failed", _e)
         elif self.path=="/add_emp":
             _me3=getattr(self,"_me",None)
             if not _me3 or _me3.get("role")!="Travel Desk":
@@ -559,6 +646,19 @@ class H(BaseHTTPRequestHandler):
                     elif self.path=="/reject": r["status"]="Rejected"
                     elif self.path=="/book": r["status"]="Booked"; r["ref"]=v("ref")
                     elif self.path=="/complete": r["status"]="Completed"
+        # --- Email notification for status change ---
+        try:
+            if self.path in ("/approve_hod","/approve","/reject","/book","/complete"):
+                _rid2 = int(v("id") or 0)
+                _r2 = next((x for x in reqs if x.get("id")==_rid2), None)
+                if _r2:
+                    if self.path=="/approve_hod": notify_for("hod_approved", _r2, emps)
+                    elif self.path=="/approve":
+                        if str(_r2.get("status","")).startswith("Forwarded to"): notify_for("forwarded", _r2, emps)
+                        else: notify_for("book_by_me", _r2, emps)
+                    elif self.path=="/reject": notify_for("rejected", _r2, emps)
+                    elif self.path=="/book": notify_for("booked", _r2, emps)
+        except Exception as _e2: print("notify status failed", _e2)
         save_json("travel_requests.json",reqs); save_json("employees.json",emps)
         _target = "/?tab=request"
         if self.path in ("/add_emp","/del_emp"): _target = "/?tab=people#people-list"
