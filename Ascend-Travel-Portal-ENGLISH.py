@@ -1,4 +1,4 @@
-# Ascend Travel Portal - ENGLISH ONLY - v2.7.9 - EMAIL DEBUG LOGS - Dynamic Agency + Mobile Number - Limited view by role - No Tanglish
+# Ascend Travel Portal - ENGLISH ONLY - v2.8.0 - FLUSH LOGS - Dynamic Agency + Mobile Number - Limited view by role - No Tanglish
 # Login: Emp Code + PIN | Change PIN included | Travel Desk only for People + Agency
 
 # ASCEND - Travel Request Portal - REDESIGNED - Demo page style
@@ -54,7 +54,7 @@ def send_notify(subject, body, to_list):
             return False
         to_list = [x.strip() for x in (to_list or []) if x and "@" in str(x)]
         if not to_list:
-            print("Email skipped: no recipients for", subject)
+            print("Email skipped: no recipients for", subject, flush=True)
             return False
         # de-duplicate, keep order
         seen=set(); to_list=[x for x in to_list if not (x in seen or seen.add(x))]
@@ -67,10 +67,10 @@ def send_notify(subject, body, to_list):
             s.ehlo(); s.starttls(); s.ehlo()
             s.login(user, pwd)
             s.sendmail(user, to_list, msg.as_string())
-        print("Email sent:", subject, "->", to_list)
+        print("Email sent:", subject, "->", to_list, flush=True)
         return True
     except Exception as e:
-        print("Email failed:", e)
+        print("Email failed:", e, flush=True)
         return False
 
 def notify_for(action, r, emps, agencies=None):
@@ -80,7 +80,7 @@ def notify_for(action, r, emps, agencies=None):
         req_email = _emp_email(emps, r.get("name",""))
         hod_email = _emp_email(emps, str(r.get("hod","")).split(" - ")[0].strip())
         ag_email = _agency_email(agencies, r.get("agency",""))
-        print("Notify debug:", action, "HOD:", hod_email, "REQ:", req_email, "TD:", td)
+        print("Notify debug:", action, "HOD:", hod_email, "REQ:", req_email, "TD:", td, flush=True)
         base = "\n".join([
             "Employee: "+str(r.get("name",""))+" ("+str(r.get("dept",""))+")",
             "Travel Type: "+str(r.get("type","")),
@@ -112,7 +112,7 @@ def notify_for(action, r, emps, agencies=None):
         elif action=="booked":
             send_notify("Travel Booked - "+str(r.get("name",""))+" - Ref: "+str(r.get("ref","")), "Booking confirmed.\n\n"+base, [req_email, td])
     except Exception as e:
-        print("Notify failed:", e)
+        print("Notify failed:", e, flush=True)
 
 def default_pin(emp_code):
     d=''.join(c for c in str(emp_code) if c.isdigit())
@@ -174,7 +174,7 @@ def _supabase_get(key):
         except Exception:
             _body = ""
         SUPABASE_LAST_ERROR["read"] = str(_e) + " | " + _body[:300]
-        print("Supabase read failed", key, SUPABASE_LAST_ERROR["read"])
+        print("Supabase read failed", key, SUPABASE_LAST_ERROR["read"], flush=True)
     return None
 def _supabase_set(key, data):
     import urllib.request, urllib.error
@@ -194,7 +194,7 @@ def _supabase_set(key, data):
         except Exception:
             _b = ""
         SUPABASE_LAST_ERROR["write"] = "POST " + str(_e) + " | " + _b[:300]
-        print("Supabase write POST failed", key, SUPABASE_LAST_ERROR["write"])
+        print("Supabase write POST failed", key, SUPABASE_LAST_ERROR["write"], flush=True)
     # Try 2: PATCH existing row (works when POST upsert is blocked)
     try:
         _url2 = SUPABASE_URL + "/rest/v1/portal_data?key=eq." + urllib.parse.quote(key)
@@ -214,7 +214,7 @@ def _supabase_set(key, data):
         except Exception:
             _b2 = ""
         SUPABASE_LAST_ERROR["write"] += " | PATCH " + str(_e2) + " | " + _b2[:200]
-        print("Supabase write PATCH failed", key, SUPABASE_LAST_ERROR["write"])
+        print("Supabase write PATCH failed", key, SUPABASE_LAST_ERROR["write"], flush=True)
     # Try 3: plain POST insert (no on_conflict)
     try:
         _url3 = SUPABASE_URL + "/rest/v1/portal_data"
@@ -229,7 +229,7 @@ def _supabase_set(key, data):
         except Exception:
             _b3 = ""
         SUPABASE_LAST_ERROR["write"] += " | INSERT " + str(_e3) + " | " + _b3[:200]
-        print("Supabase write INSERT failed", key, SUPABASE_LAST_ERROR["write"])
+        print("Supabase write INSERT failed", key, SUPABASE_LAST_ERROR["write"], flush=True)
     return False
 def _path(fn):
     if DATA_DIR:
@@ -268,7 +268,7 @@ def save_json(fn, data):
     # Always keep local copy as backup, even when Supabase succeeds
     try:
         with open(_path(fn), "w") as f: json.dump(data, f, indent=2)
-    except Exception as _e: print("Local save failed", fn, _e)
+    except Exception as _e: print("Local save failed", fn, _e, flush=True)
     if _supabase_enabled():
         _supabase_set(_supabase_key_for(fn), data)
 
@@ -578,7 +578,7 @@ class H(BaseHTTPRequestHandler):
                         if isinstance(_d.get("employees"), list): save_json("employees.json", _d["employees"])
                         if isinstance(_d.get("requests"), list): save_json("travel_requests.json", _d["requests"])
                         if isinstance(_d.get("agencies"), list): save_json("agency_contacts.json", _d["agencies"])
-            except Exception as e: print("Restore failed", e)
+            except Exception as e: print("Restore failed", e, flush=True)
             self.send_response(303); self.send_header("Location","/?tab=people#people-list"); self.end_headers(); return
         if self.path=="/upload_csv":
             try:
@@ -604,7 +604,7 @@ class H(BaseHTTPRequestHandler):
                     rows=parse_csv_text(text)
                     if rows: save_json("employees.json", rows)
             except Exception as e:
-                print("Upload failed", e)
+                print("Upload failed", e, flush=True)
             self.send_response(303); self.send_header("Location","/?tab=people#people-list"); self.end_headers(); return
         ln=int(self.headers.get("Content-Length",0)); data=parse_qs(self.rfile.read(ln).decode())
         def v(k): return data.get(k,[""])[0]
@@ -628,7 +628,7 @@ class H(BaseHTTPRequestHandler):
             new_r={"id":int(time.time()*1000),"name":emp[0],"dept":emp[1] if len(emp)>1 else "","hod":_hod_val,"type":v("type"),"from_city":v("from_city"),"to_city":v("to_city"),"date":v("date"),"return_date":v("return_date"),"time":v("time"),"pickup":v("pickup"),"drop":v("drop"),"pax":v("pax") or 1,"purpose":v("purpose"),"status":"Pending HOD Approval","ref":"","agency":(v("agency") if v("agency") not in ("", "Select Agency") else ""),"pref_flight":v("pref_flight"),"pref_hotel":v("pref_hotel")}
             reqs.insert(0,new_r)
             try: notify_for("new", new_r, emps)
-            except Exception as _e: print("notify new failed", _e)
+            except Exception as _e: print("notify new failed", _e, flush=True)
         elif self.path=="/add_emp":
             _me3=getattr(self,"_me",None)
             if not _me3 or _me3.get("role")!="Travel Desk":
@@ -689,7 +689,7 @@ class H(BaseHTTPRequestHandler):
                         else: notify_for("book_by_me", _r2, emps)
                     elif self.path=="/reject": notify_for("rejected", _r2, emps)
                     elif self.path=="/book": notify_for("booked", _r2, emps)
-        except Exception as _e2: print("notify status failed", _e2)
+        except Exception as _e2: print("notify status failed", _e2, flush=True)
         save_json("travel_requests.json",reqs); save_json("employees.json",emps)
         _target = "/?tab=request"
         if self.path in ("/add_emp","/del_emp"): _target = "/?tab=people#people-list"
@@ -699,6 +699,6 @@ class H(BaseHTTPRequestHandler):
     def log_message(self,*a): pass
 
 if __name__=="__main__":
-    print("Ascend Travel Portal running - http://127.0.0.1:5000")
+    print("Ascend Travel Portal running - http://127.0.0.1:5000", flush=True)
     port=int(os.environ.get("PORT","5000"))
     HTTPServer(("0.0.0.0",port),H).serve_forever()
