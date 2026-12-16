@@ -1,4 +1,4 @@
-# Ascend Travel Portal - ENGLISH ONLY - v2.8.5 - FIX SMTP_SSL ARG - Dynamic Agency + Mobile Number - Limited view by role - No Tanglish
+# Ascend Travel Portal - ENGLISH ONLY - v2.8.6 - BREVO HTTPS EMAIL - Dynamic Agency + Mobile Number - Limited view by role - No Tanglish
 # Login: Emp Code + PIN | Change PIN included | Travel Desk only for People + Agency
 
 # ASCEND - Travel Request Portal - REDESIGNED - Demo page style
@@ -46,6 +46,22 @@ def _agency_email(agencies, name):
 
 def send_notify(subject, body, to_list):
     try:
+        # --- Brevo HTTPS API (port 443) - works on Render where SMTP ports are blocked ---
+        _brevo_key = os.environ.get("BREVO_API_KEY","").strip()
+        if _brevo_key:
+            try:
+                import json as _json, urllib.request as _urlreq
+                _from_email = os.environ.get("SMTP_USER","").strip() or os.environ.get("NOTIFY_EMAIL","").strip()
+                _to_list_b = [{"email": x.strip()} for x in (to_list or []) if x and "@" in str(x)]
+                if not _to_list_b:
+                    print("Email skipped: no recipients for", subject, flush=True); return False
+                _payload = _json.dumps({"sender": {"email": _from_email}, "to": _to_list_b, "subject": subject, "textContent": body}).encode()
+                _req = _urlreq.Request("https://api.brevo.com/v3/smtp/email", data=_payload, headers={"api-key": _brevo_key, "Content-Type": "application/json", "Accept": "application/json"}, method="POST")
+                with _urlreq.urlopen(_req, timeout=20) as _resp:
+                    _resp.read()
+                print("Email sent via Brevo:", subject, "->", to_list, flush=True); return True
+            except Exception as _be:
+                print("Email failed via Brevo:", _be, flush=True); return False
         host = os.environ.get("SMTP_HOST","").strip()
         user = os.environ.get("SMTP_USER","").strip()
         pwd = os.environ.get("SMTP_PASS","").strip()
