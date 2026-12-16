@@ -1,4 +1,4 @@
-# Ascend Travel Portal - ENGLISH ONLY - v2.6.9 - EMAIL ALERTS (OUTLOOK + GMAIL) - Dynamic Agency + Mobile Number - Limited view by role - No Tanglish
+# Ascend Travel Portal - ENGLISH ONLY - v2.7.1 - APPROVER SEES ASSIGNED REQUESTS - Dynamic Agency + Mobile Number - Limited view by role - No Tanglish
 # Login: Emp Code + PIN | Change PIN included | Travel Desk only for People + Agency
 
 # ASCEND - Travel Request Portal - REDESIGNED - Demo page style
@@ -76,7 +76,7 @@ def notify_for(action, r, emps, agencies=None):
         agencies = agencies if agencies is not None else load_json("agency_contacts.json", AGENCY_DEFAULT)
         td = os.environ.get("NOTIFY_EMAIL","").strip() or os.environ.get("SMTP_USER","").strip()
         req_email = _emp_email(emps, r.get("name",""))
-        hod_email = _emp_email(emps, r.get("hod",""))
+        hod_email = _emp_email(emps, str(r.get("hod","")).split(" - ")[0].strip())
         ag_email = _agency_email(agencies, r.get("agency",""))
         base = "\n".join([
             "Employee: "+str(r.get("name",""))+" ("+str(r.get("dept",""))+")",
@@ -326,16 +326,30 @@ def render(reqs, emps, q="", tab="request", who="", f_month="", f_dept="", f_typ
     _show_role_opt = (who_obj and who_obj.get("role")=="Travel Desk")
     emp_opts = "".join(['<option value="'+e["name"]+'|'+e.get("dept","")+'">'+e["name"]+' - '+e.get("dept","")+(' ('+e.get("role","")+')' if _show_role_opt else '')+'</option>' for e in _emp_list])
     agency_opts = '<option value="" selected disabled>Select Agency</option>' + "".join(['<option>'+a.get("name","")+'</option>' for a in agencies])
-    hod_opts = "".join(['<option>'+h["name"]+' - '+h["dept"]+'</option>' for h in hods])
+    # Lock Approver to Reporting Manager: if logged-in user has a Reporting Manager, show ONLY that manager.
+    # This stops employees picking any Approver. Travel Desk still sees all (they create for anyone).
+    _my_mgr = (who_obj.get("manager","") or "").strip() if who_obj else ""
+    _my_mgr_code = (who_obj.get("manager_code","") or "").strip() if who_obj else ""
+    _mgr_emp = None
+    if _my_mgr_code:
+        _mgr_emp = next((e for e in emps if e.get("emp_code","")==_my_mgr_code), None)
+    if not _mgr_emp and _my_mgr:
+        _mgr_emp = next((e for e in emps if e.get("name","")==_my_mgr), None)
+    if who_obj and who_obj.get("role")!="Travel Desk" and _mgr_emp:
+        hod_opts = '<option>'+_mgr_emp["name"]+' - '+_mgr_emp.get("dept","")+'</option>'
+    elif who_obj and who_obj.get("role")!="Travel Desk" and _my_mgr:
+        hod_opts = '<option>'+_my_mgr+'</option>'
+    else:
+        hod_opts = "".join(['<option>'+h["name"]+' - '+h["dept"]+'</option>' for h in hods])
     who_opts = '<option value="">-- I am Travel Desk (see all) --</option>' + "".join(['<option value="'+e["name"]+'"'+(' selected' if e["name"]==who else '')+'>'+e["name"]+' - '+e.get("role","")+' - '+e.get("dept","")+'</option>' for e in emps])
     # Filter requests by role
     visible = reqs
     if who_obj:
         if who_role=="Travel Desk": visible = reqs
         elif who_role=="Requestor": visible = [r for r in reqs if r["name"]==who]
-        elif who_role=="Approver": visible = [r for r in reqs if (r["name"]==who or r.get("dept","")==who_dept)]
-        elif who_role=="Both": visible = [r for r in reqs if (r["name"]==who or r.get("dept","")==who_dept)]
-        elif who_role=="Senior Approver": visible = [r for r in reqs if (r["name"]==who or r["name"] in [e["name"] for e in emps if e.get("role") in ("Approver","Both","Senior Approver")])]
+        elif who_role=="Approver": visible = [r for r in reqs if (r["name"]==who or str(r.get("hod","")).split(" - ")[0].strip().lower()==who.lower())]
+        elif who_role=="Both": visible = [r for r in reqs if (r["name"]==who or str(r.get("hod","")).split(" - ")[0].strip().lower()==who.lower())]
+        elif who_role=="Senior Approver": visible = [r for r in reqs if (r["name"]==who or str(r.get("hod","")).split(" - ")[0].strip().lower()==who.lower() or r["name"] in [e["name"] for e in emps if e.get("role") in ("Approver","Both","Senior Approver")])]
     visible = [r for r in visible if q.lower() in r["name"].lower()]
     # Report filters
     rep = visible
@@ -381,7 +395,7 @@ def render(reqs, emps, q="", tab="request", who="", f_month="", f_dept="", f_typ
     _who_line = who + ' | ' + str(who_obj.get('emp_code','') if who_obj else '') + (' | ' + _role if _is_td_bar else '') + ' | ' + str(who_obj.get('dept','') if who_obj else '')
     _who_note = 'Requestor sees only their own requests. Approver sees only their own department approvals. Senior Approver sees HOD travel. Travel Desk sees all.' if _is_td_bar else ''
     who_bar = '<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><div><b>Logged in:</b> '+_who_line+('<br><span class="muted">'+_who_note+'</span>' if _who_note else '')+'</div><a href="/change-pin" style="background:#fff;color:#0e4a7a;padding:9px 12px;border-radius:8px;text-decoration:none;font-weight:800;font-size:13px">Change PIN</a><form method="post" action="/logout" style="margin:0"><button class="red">Logout</button></form></div>'
-    request_panel = '<div class="grid"><div class="card"><h2>New Travel Request</h2><form method="post" action="/add"><label>Employee Name</label><select name="emp">'+emp_opts+'</select><label>Approver / Reporting Manager - select your manager</label><select name="hod">'+hod_opts+'</select><label>Travel Type</label><select name="type"><option>Cab</option><option>Flight</option><option>Hotel</option><option>Flight + Hotel</option><option>Cab + Flight + Hotel</option></select><label>Agency - Choose vendor (list from Agency Contacts - you can add / change vendors there)</label><select name="agency" required>' + agency_opts + '</select><label>From City</label><input name="from_city" placeholder="Chennai"><label>To City</label><input name="to_city" placeholder="Bengaluru"><label>Travel Date</label><input name="date" type="date"><label>Return Date</label><input name="return_date" type="date"><label>Pickup Time</label><input name="time" type="time"><label>Pickup Location</label><input name="pickup" placeholder="Office / Home"><label>Drop Location</label><input name="drop" placeholder="Airport / Hotel"><label>Passengers</label><input name="pax" type="number" value="1"><label>Purpose</label><textarea name="purpose" placeholder="Client meeting..."></textarea><button class="primary">Submit Request</button></form></div><div><div class="card"><h2>Requests</h2><form method="get"><input type="hidden" name="tab" value="request"><input type="hidden" name="who" value="'+who+'"><input name="q" value="'+q+'" placeholder="Search by employee name..."><button>Search</button></form><br>'+(cards or '<p>No requests</p>')+'</div></div></div>'
+    request_panel = '<div class="grid"><div class="card"><h2>New Travel Request</h2><form method="post" action="/add"><label>Employee Name</label><select name="emp">'+emp_opts+'</select><label>Approver / Reporting Manager - locked to your Reporting Manager</label><select name="hod">'+hod_opts+'</select><label>Travel Type</label><select name="type"><option>Cab</option><option>Flight</option><option>Hotel</option><option>Flight + Hotel</option><option>Cab + Flight + Hotel</option></select><label>Agency - Choose vendor (list from Agency Contacts - you can add / change vendors there)</label><select name="agency" required>' + agency_opts + '</select><label>From City</label><input name="from_city" placeholder="Chennai"><label>To City</label><input name="to_city" placeholder="Bengaluru"><label>Travel Date</label><input name="date" type="date"><label>Return Date</label><input name="return_date" type="date"><label>Pickup Time</label><input name="time" type="time"><label>Pickup Location</label><input name="pickup" placeholder="Office / Home"><label>Drop Location</label><input name="drop" placeholder="Airport / Hotel"><label>Passengers</label><input name="pax" type="number" value="1"><label>Purpose</label><textarea name="purpose" placeholder="Client meeting..."></textarea><button class="primary">Submit Request</button></form></div><div><div class="card"><h2>Requests</h2><form method="get"><input type="hidden" name="tab" value="request"><input type="hidden" name="who" value="'+who+'"><input name="q" value="'+q+'" placeholder="Search by employee name..."><button>Search</button></form><br>'+(cards or '<p>No requests</p>')+'</div></div></div>'
     approvals_panel = '<div class="card"><h2>Requests / Approvals</h2><form method="get"><input type="hidden" name="tab" value="approvals"><input type="hidden" name="who" value="'+who+'"><input name="q" value="'+q+'" placeholder="Search by employee name..."><button>Search</button></form><br>'+(cards or '<p>No requests</p>')+'</div>'
     people_panel = '<div class="card"><h2>People List + Excel Upload - Travel Desk Only</h2><p class="muted">Excel format: Name | Emp Code | Department | Role | Email | Mobile Number | Reporting Manager | Manager Emp Code. Role must be Requestor / Approver / Both / Senior Approver. Reporting Manager = who approves this employee. HODs: put Senior Approver as manager. Senior Approver: leave Manager blank. Steps: 1) Download Template 2) Fill in Excel 3) Save As CSV 4) Upload CSV here.</p><div class="row"><a class="mail" href="/template.csv">Download Template CSV</a> <a class="mail" href="/backup">Download Full Backup (Employees + Requests + Agencies)</a></div><div class="card" style="margin-top:12px"><h3>Restore Backup</h3><p class="muted">If data ever resets, upload the backup file you downloaded here. It will bring back Employees + Requests + Agencies.</p><form method="post" action="/restore_backup" enctype="multipart/form-data"><label>Backup file (.json)</label><input type="file" name="file" accept=".json" required><button class="primary">Restore Backup</button></form></div><br><form method="post" action="/upload_csv" enctype="multipart/form-data"><label>Upload CSV file (from Excel Save As CSV)</label><input type="file" name="file" accept=".csv" required><button class="primary">Upload People CSV - Replaces List</button></form><p class="muted">Upload replaces the full People List. Keep a copy of your Excel.</p><br><h3>Add One Person</h3><form method="post" action="/add_emp"><input name="name" placeholder="Name" required><input name="emp_code" placeholder="Emp Code - e.g. EMP001"><input name="dept" placeholder="Department" required><input name="email" placeholder="Email"><input name="phone" placeholder="Mobile Number - 9876543210"><input name="manager" placeholder="Reporting Manager - e.g. Rajesh"><input name="manager_code" placeholder="Manager Emp Code - e.g. HOD001"><select name="role"><option>Requestor</option><option>Approver</option><option>Both</option><option>Senior Approver</option></select><button class="primary">Add Person</button></form><br><table id="people-list"><tr><th>Name</th><th>Emp Code</th><th>Dept</th><th>Role</th><th>Manager</th><th>Email</th><th>Mobile Number</th><th></th></tr>'+emp_rows+'</table></div>'
     report_qs = "month="+urllib.parse.quote(f_month)+"&dept="+urllib.parse.quote(f_dept)+"&type="+urllib.parse.quote(f_type)+"&status="+urllib.parse.quote(f_status)+"&agency="+urllib.parse.quote(f_agency)
@@ -594,7 +608,16 @@ class H(BaseHTTPRequestHandler):
             _me2=getattr(self,"_me",None)
             if _me2 and _me2.get("role")!="Travel Desk":
                 emp=[_me2["name"], _me2.get("dept","")]
-            new_r={"id":int(time.time()*1000),"name":emp[0],"dept":emp[1] if len(emp)>1 else "","hod":v("hod"),"type":v("type"),"from_city":v("from_city"),"to_city":v("to_city"),"date":v("date"),"return_date":v("return_date"),"time":v("time"),"pickup":v("pickup"),"drop":v("drop"),"pax":v("pax") or 1,"purpose":v("purpose"),"status":"Pending HOD Approval","ref":"","agency":(v("agency") if v("agency") not in ("", "Select Agency") else "")}
+            # Enforce Reporting Manager: ignore submitted hod if requestor has a manager set
+            _req_emp = next((e for e in emps if e.get("name","")==emp[0]), None)
+            _hod_val = v("hod")
+            if _req_emp and (_req_emp.get("manager_code") or _req_emp.get("manager")):
+                _m = next((e for e in emps if e.get("emp_code","")==_req_emp.get("manager_code","")), None) if _req_emp.get("manager_code") else None
+                if not _m:
+                    _m = next((e for e in emps if e.get("name","")==_req_emp.get("manager","")), None)
+                if _m: _hod_val = _m["name"]+" - "+_m.get("dept","")
+                elif _req_emp.get("manager"): _hod_val = _req_emp.get("manager")
+            new_r={"id":int(time.time()*1000),"name":emp[0],"dept":emp[1] if len(emp)>1 else "","hod":_hod_val,"type":v("type"),"from_city":v("from_city"),"to_city":v("to_city"),"date":v("date"),"return_date":v("return_date"),"time":v("time"),"pickup":v("pickup"),"drop":v("drop"),"pax":v("pax") or 1,"purpose":v("purpose"),"status":"Pending HOD Approval","ref":"","agency":(v("agency") if v("agency") not in ("", "Select Agency") else "")}
             reqs.insert(0,new_r)
             try: notify_for("new", new_r, emps)
             except Exception as _e: print("notify new failed", _e)
