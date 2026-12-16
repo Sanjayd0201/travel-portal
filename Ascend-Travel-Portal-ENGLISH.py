@@ -1,4 +1,4 @@
-# Ascend Travel Portal - ENGLISH ONLY - v2.7.8 - EMAIL LOOKUP CASE FIX - Dynamic Agency + Mobile Number - Limited view by role - No Tanglish
+# Ascend Travel Portal - ENGLISH ONLY - v2.7.9 - EMAIL DEBUG LOGS - Dynamic Agency + Mobile Number - Limited view by role - No Tanglish
 # Login: Emp Code + PIN | Change PIN included | Travel Desk only for People + Agency
 
 # ASCEND - Travel Request Portal - REDESIGNED - Demo page style
@@ -50,9 +50,11 @@ def send_notify(subject, body, to_list):
         user = os.environ.get("SMTP_USER","").strip()
         pwd = os.environ.get("SMTP_PASS","").strip()
         if not host or not user or not pwd:
+            print("Email skipped: SMTP vars missing - HOST:", bool(host), "USER:", bool(user), "PASS:", bool(pwd))
             return False
         to_list = [x.strip() for x in (to_list or []) if x and "@" in str(x)]
         if not to_list:
+            print("Email skipped: no recipients for", subject)
             return False
         # de-duplicate, keep order
         seen=set(); to_list=[x for x in to_list if not (x in seen or seen.add(x))]
@@ -78,6 +80,7 @@ def notify_for(action, r, emps, agencies=None):
         req_email = _emp_email(emps, r.get("name",""))
         hod_email = _emp_email(emps, str(r.get("hod","")).split(" - ")[0].strip())
         ag_email = _agency_email(agencies, r.get("agency",""))
+        print("Notify debug:", action, "HOD:", hod_email, "REQ:", req_email, "TD:", td)
         base = "\n".join([
             "Employee: "+str(r.get("name",""))+" ("+str(r.get("dept",""))+")",
             "Travel Type: "+str(r.get("type","")),
