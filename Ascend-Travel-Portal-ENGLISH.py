@@ -1,4 +1,4 @@
-# Ascend Travel Portal - ENGLISH ONLY - v2.8.0 - FLUSH LOGS - Dynamic Agency + Mobile Number - Limited view by role - No Tanglish
+# Ascend Travel Portal - ENGLISH ONLY - v2.8.1 - LOG EVERY POST - Dynamic Agency + Mobile Number - Limited view by role - No Tanglish
 # Login: Emp Code + PIN | Change PIN included | Travel Desk only for People + Agency
 
 # ASCEND - Travel Request Portal - REDESIGNED - Demo page style
@@ -606,6 +606,7 @@ class H(BaseHTTPRequestHandler):
             except Exception as e:
                 print("Upload failed", e, flush=True)
             self.send_response(303); self.send_header("Location","/?tab=people#people-list"); self.end_headers(); return
+        print("POST received:", self.path, flush=True)
         ln=int(self.headers.get("Content-Length",0)); data=parse_qs(self.rfile.read(ln).decode())
         def v(k): return data.get(k,[""])[0]
         reqs=load_json("travel_requests.json",REQ_DEFAULT); emps=load_json("employees.json",EMP_DEFAULT)
